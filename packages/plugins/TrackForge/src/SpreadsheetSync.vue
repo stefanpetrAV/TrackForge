@@ -51,7 +51,9 @@ function loadSettings() {
     saved = {}
   }
   settings.folder = saved.folder || projectFolder.value
-  settings.auto = Boolean(saved.auto)
+  // On by default, so the sheet is created and kept updated without a first
+  // click, whatever the import source.
+  settings.auto = saved.auto === undefined ? true : Boolean(saved.auto)
   settings.written = saved.written && typeof saved.written === 'object' ? saved.written : {}
 }
 
@@ -175,7 +177,8 @@ function keepEdits() {
 }
 
 function scheduleSync() {
-  if (!settings.auto || conflict.value || !canSync.value) return
+  // Automatic writes need the real project name, never the fallback name.
+  if (!settings.auto || conflict.value || !canSync.value || !projectName.value) return
   if (pendingTimer) clearTimeout(pendingTimer)
   pendingTimer = setTimeout(() => {
     pendingTimer = null
