@@ -11,6 +11,9 @@ import {
 } from './importParser'
 import { trackforge } from './trackforge.py'
 import ReaperConnect from './ReaperConnect.vue'
+import SpreadsheetSync from './SpreadsheetSync.vue'
+import { fetchProjectFromDesigner, type ProjectInfo, type SpreadsheetApi } from './spreadsheetApi'
+import type { SheetTrack } from './projectSheet'
 import { fetchReaperDirect } from './reaperRegions'
 import type {
   ReaperConnectApi,
@@ -50,7 +53,16 @@ interface PreviewTrack {
 }
 
 const { endpoint, connected } = useDesigner()
-const { getExistingTracks, syncTrack, reaperRequest, registration } = trackforge(endpoint.value)
+const {
+  getExistingTracks,
+  syncTrack,
+  reaperRequest,
+  getProjectInfo,
+  getProjectSheetData,
+  writeSheetFile,
+  registration,
+} = trackforge(endpoint.value)
+const sheetSync = ref<InstanceType<typeof SpreadsheetSync> | null>(null)
 
 const activeTab = ref<'import' | 'reaper'>('import')
 const reaperState = ref<ReaperConnectionState>('idle')
@@ -184,6 +196,9 @@ async function refreshExistingTracks() {
     if (operationFor(row) === 'unchanged' || operationFor(row) === 'exists') row.selected = false
   }
   designerError.value = ''
+  // Every tab refreshes the track list after changing Designer, so this keeps
+  // the project spreadsheet in step; unchanged data is not rewritten.
+  sheetSync.value?.notifyDesignerChanged()
 }
 
 async function handleFile(event: Event) {
@@ -303,6 +318,34 @@ const reaperApi: ReaperConnectApi = {
   refreshTracks: refreshExistingTracks,
 }
 
+const spreadsheetApi: SpreadsheetApi = {
+  async getProjectInfo() {
+    await registration
+    const fromRest = await fetchProjectFromDesigner(endpoint.value)
+    let fromPython: ProjectInfo = { name: '', folder: '' }
+    try {
+      const result = parseResponse<{ ok: boolean; name?: string; folder?: string }>(await getProjectInfo())
+      if (result.ok) fromPython = { name: result.name ?? '', folder: result.folder ?? '' }
+    } catch {
+      // REST result, if any, is still used.
+    }
+    return {
+      name: fromRest?.name || fromPython.name,
+      folder: fromRest?.folder || fromPython.folder,
+    }
+  },
+  async getSheetData() {
+    await registration
+    const result = parseResponse<{ ok: boolean; error?: string; tracks?: SheetTrack[] }>(await getProjectSheetData())
+    if (!result.ok || !result.tracks) throw new Error(result.error || 'Could not read the project from Designer.')
+    return result.tracks
+  },
+  async writeSheet(request) {
+    await registration
+    return parseResponse(await writeSheetFile(JSON.stringify(request)))
+  },
+}
+
 onMounted(async () => {
   try {
     await registration
@@ -342,6 +385,8 @@ onMounted(async () => {
         <span v-if="reaperAttention" class="tab-badge">{{ reaperAttention }}</span>
       </button>
     </nav>
+
+    <SpreadsheetSync ref="sheetSync" class="sheet-sync" :designer-connected="connected" :api="spreadsheetApi" />
 
     <main v-show="activeTab === 'reaper'">
       <ReaperConnect
@@ -544,6 +589,7 @@ p { margin: 0; color: var(--designer-muted); font-size: 13px; line-height: 1.55;
 .tab:hover { color: #eeeeee; }
 .tab.active { border-bottom-color: var(--designer-green-hover); color: #eeeeee; }
 .tab-badge { margin-left: 6px; padding: 1px 6px; border-radius: 999px; background: #5a4a26; color: #e7c46b; font-size: 10px; }
+.sheet-sync { margin-top: 16px; }
 .connection-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 main { display: grid; gap: 18px; padding-top: 22px; }
 .panel { border: 1px solid var(--designer-border); border-radius: 6px; background: var(--designer-panel); }

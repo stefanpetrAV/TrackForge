@@ -45,6 +45,23 @@ The **ReaperConnect** tab reads regions from a REAPER project, on this computer 
 
 TrackForge contacts REAPER through Designer, so the REAPER computer must be reachable from the Designer machine. The password is not saved.
 
+## Project spreadsheet
+
+TrackForge can keep an Excel file describing the whole Designer project, whatever the source of the tracks (file import, ReaperConnect, automatic cues, or tracks made by hand in Designer). The bar under the tabs controls it.
+
+1. Choose the **Folder**. It defaults to the project folder; **Use project folder** restores that default. The setting is remembered per project.
+2. Choose **Update / create sheet**. The file is named `<project name>_trackforge.xlsx` and is created if it does not exist.
+3. With **Auto-update** on (it switches on after the first successful write), the sheet is rewritten after every change TrackForge makes in Designer, and when the plugin opens. A rewrite only happens when the data changed.
+
+The file has two worksheets:
+
+| Worksheet | Content |
+| --- | --- |
+| `Tracks` | One row per track: name, all TC tags, cues, notes (several values separated by ` \| `), number of sections, length, Designer path. |
+| `Events` | One row per TC tag, cue, note or other tag: track, section, time from the start of the track, type, value. |
+
+**Manual edits.** TrackForge remembers what it last wrote. If the file was changed by hand since then, it does not overwrite it: it lists the changed cells and asks whether to **Overwrite** with the current Designer data or **Keep my edits** (automatic updates then pause until you update the sheet again). A file with the same name that TrackForge did not write is treated the same way. Close the file in Excel before an update, because Windows locks open files.
+
 ## Input file format
 
 TrackForge looks for a header row within the first 20 rows. It supports comma-, semicolon-, and tab-delimited CSV files. For Excel, it uses the first worksheet containing a usable header row.
