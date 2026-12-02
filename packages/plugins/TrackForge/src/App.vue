@@ -12,7 +12,7 @@ import {
 import { trackforge } from './trackforge.py'
 import ReaperConnect from './ReaperConnect.vue'
 import SpreadsheetSync from './SpreadsheetSync.vue'
-import { fetchProjectFromDesigner, type ProjectInfo, type SpreadsheetApi } from './spreadsheetApi'
+import { fetchProjectFromDesigner, type FolderChoice, type ProjectInfo, type SpreadsheetApi } from './spreadsheetApi'
 import type { SheetTrack } from './projectSheet'
 import AutoCues from './AutoCues.vue'
 import type { AutoCuesApi, CueTagResult } from './cueNumbering'
@@ -67,6 +67,7 @@ const {
   getProjectInfo,
   getProjectSheetData,
   writeSheetFile,
+  chooseFolder,
   registration,
 } = trackforge(endpoint.value)
 const sheetSync = ref<InstanceType<typeof SpreadsheetSync> | null>(null)
@@ -337,14 +338,17 @@ const spreadsheetApi: SpreadsheetApi = {
     const fromRest = await fetchProjectFromDesigner(endpoint.value)
     let fromPython: ProjectInfo = { name: '', folder: '' }
     try {
-      const result = parseResponse<{ ok: boolean; name?: string; folder?: string }>(await getProjectInfo())
-      if (result.ok) fromPython = { name: result.name ?? '', folder: result.folder ?? '' }
+      const result = parseResponse<ProjectInfo & { ok: boolean }>(await getProjectInfo())
+      if (result.ok) {
+        fromPython = { name: result.name ?? '', folder: result.folder ?? '', defaultFolder: result.defaultFolder ?? '' }
+      }
     } catch {
       // REST result, if any, is still used.
     }
     return {
       name: fromRest?.name || fromPython.name,
       folder: fromRest?.folder || fromPython.folder,
+      defaultFolder: fromPython.defaultFolder || fromRest?.folder || fromPython.folder,
     }
   },
   async getSheetData() {
@@ -356,6 +360,10 @@ const spreadsheetApi: SpreadsheetApi = {
   async writeSheet(request) {
     await registration
     return parseResponse(await writeSheetFile(JSON.stringify(request)))
+  },
+  async chooseFolder(initial) {
+    await registration
+    return parseResponse<FolderChoice>(await chooseFolder(JSON.stringify({ initial })))
   },
 }
 

@@ -3,6 +3,15 @@ import type { SheetTrack } from './projectSheet'
 export interface ProjectInfo {
   name: string
   folder: string
+  /** Suggested sheet folder: D:\ when that drive exists, else the project folder. */
+  defaultFolder?: string
+}
+
+export interface FolderChoice {
+  ok: boolean
+  cancelled?: boolean
+  folder?: string
+  error?: string
 }
 
 export interface SheetWriteRequest {
@@ -34,6 +43,8 @@ export interface SpreadsheetApi {
   getProjectInfo: () => Promise<ProjectInfo>
   getSheetData: () => Promise<SheetTrack[]>
   writeSheet: (request: SheetWriteRequest) => Promise<SheetWriteResult>
+  /** Opens the Windows folder dialog on the Designer computer. */
+  chooseFolder: (initial: string) => Promise<FolderChoice>
 }
 
 /** Splits a Designer project path ("…\Show\Show.d3" or a folder) into name and folder. */

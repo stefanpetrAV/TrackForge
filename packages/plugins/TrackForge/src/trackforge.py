@@ -6,6 +6,7 @@ __all__ = [
     "getProjectInfo",
     "getProjectSheetData",
     "writeSheetFile",
+    "chooseFolder",
 ]
 
 import json
@@ -683,7 +684,10 @@ def getProjectInfo():
     if not folder and cwd:
         folder = cwd.rstrip(u"\\/")
         name = _split_path(folder)[1]
-    return _json_result({"ok": True, "name": name, "folder": folder, "cwd": cwd})
+    return _json_result({
+        "ok": True, "name": name, "folder": folder, "cwd": cwd,
+        "defaultFolder": _default_sheet_folder(folder),
+    })
 
 
 def _tag_type_names():
@@ -1031,3 +1035,91 @@ def writeSheetFile(request_json):
         "ok": True, "path": path, "created": not existed, "unchanged": False,
         "fingerprint": _fingerprint(content),
     })
+
+
+_DEFAULT_SHEET_FOLDER = u"D:\\"
+
+# PowerShell script for the Windows folder dialog. The selected path is
+# returned as Base64 UTF-8 so non-ASCII folder names survive the console code
+# page; "CANCEL" means the user closed the dialog.
+_FOLDER_DIALOG_SCRIPT = u"""
+Add-Type -AssemblyName System.Windows.Forms
+[System.Windows.Forms.Application]::EnableVisualStyles()
+$owner = New-Object System.Windows.Forms.Form
+$owner.TopMost = $true
+$owner.ShowInTaskbar = $false
+$owner.StartPosition = 'CenterScreen'
+$owner.Size = New-Object System.Drawing.Size(1, 1)
+$owner.Opacity = 0
+$owner.Show()
+$owner.Activate()
+$dialog = New-Object System.Windows.Forms.FolderBrowserDialog
+$dialog.Description = 'TrackForge - folder for the project spreadsheet'
+$dialog.ShowNewFolderButton = $true
+$dialog.SelectedPath = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('%s'))
+if ($dialog.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) {
+  'PATH:' + [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($dialog.SelectedPath))
+} else {
+  'CANCEL'
+}
+$owner.Close()
+"""
+
+
+def _default_sheet_folder(project_folder):
+    if _is_dir(_DEFAULT_SHEET_FOLDER):
+        return _DEFAULT_SHEET_FOLDER
+    return project_folder
+
+
+def chooseFolder(request_json):
+    """Open the Windows folder dialog on the Designer machine.
+
+    The plugin page cannot learn a folder's path from the browser, so the
+    dialog runs in PowerShell, started through nt.popen because Designer's
+    Python has no subprocess. Designer waits while the dialog is open.
+    """
+    import binascii
+
+    try:
+        request = json.loads(request_json)
+        initial = unicode(request.get("initial", "") or "")
+    except Exception:
+        initial = u""
+    if not initial or not _is_dir(initial):
+        initial = _DEFAULT_SHEET_FOLDER if _is_dir(_DEFAULT_SHEET_FOLDER) else u""
+
+    module = _os_module()
+    if module is None or not hasattr(module, "popen"):
+        return _json_result({"ok": False, "error": "Designer cannot open the folder dialog on this system."})
+
+    initial_b64 = binascii.b2a_base64(initial.encode("utf-8")).strip().decode("ascii")
+    script = _FOLDER_DIALOG_SCRIPT % initial_b64
+    encoded = binascii.b2a_base64(script.encode("utf-16-le")).replace(b"\n", b"").decode("ascii")
+    command = "powershell.exe -NoProfile -NonInteractive -STA -WindowStyle Hidden -ExecutionPolicy Bypass -EncodedCommand %s" % encoded
+    try:
+        pipe = module.popen(command, "r")
+        try:
+            output = pipe.read()
+        finally:
+            pipe.close()
+    except Exception as error:
+        return _json_result({
+            "ok": False,
+            "error": "Could not open the folder dialog.",
+            "detail": u"%s: %s" % (type(error).__name__, error),
+        })
+
+    if isinstance(output, bytes):
+        output = output.decode("ascii", "ignore")
+    for line in output.splitlines():
+        line = line.strip()
+        if line == "CANCEL":
+            return _json_result({"ok": True, "cancelled": True})
+        if line.startswith("PATH:"):
+            try:
+                folder = binascii.a2b_base64(line[5:].encode("ascii")).decode("utf-8")
+            except Exception:
+                break
+            return _json_result({"ok": True, "cancelled": False, "folder": folder})
+    return _json_result({"ok": False, "error": "The folder dialog did not return a folder."})

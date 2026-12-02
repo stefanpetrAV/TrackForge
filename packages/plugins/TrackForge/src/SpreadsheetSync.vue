@@ -21,6 +21,8 @@ const props = defineProps<{
 
 interface StoredState {
   folder: string
+  /** True once the user typed or picked a folder; until then the default applies. */
+  folderChosen: boolean
   auto: boolean
   /** Fingerprint and content of the last file TrackForge wrote, per file path. */
   written: Record<string, { fingerprint: string; snapshot: SheetSnapshot }>
@@ -30,7 +32,9 @@ const storagePrefix = 'trackforge.sheet.'
 const projectName = ref('')
 const projectFolder = ref('')
 const loadingProject = ref(true)
-const settings = reactive<StoredState>({ folder: '', auto: false, written: {} })
+const settings = reactive<StoredState>({ folder: '', folderChosen: false, auto: false, written: {} })
+const defaultFolder = ref('')
+const choosing = ref(false)
 const busy = ref(false)
 const statusText = ref('')
 const errorText = ref('')
@@ -50,7 +54,10 @@ function loadSettings() {
   } catch {
     saved = {}
   }
-  settings.folder = saved.folder || projectFolder.value
+  // The default folder (D:\ when the drive exists, else the project folder)
+  // applies until the user chooses one.
+  settings.folderChosen = Boolean(saved.folderChosen && saved.folder)
+  settings.folder = settings.folderChosen ? saved.folder! : (defaultFolder.value || projectFolder.value)
   // On by default, so the sheet is created and kept updated without a first
   // click, whatever the import source.
   settings.auto = saved.auto === undefined ? true : Boolean(saved.auto)
@@ -66,7 +73,7 @@ function saveSettings() {
   }
 }
 
-watch(() => [settings.folder, settings.auto], saveSettings)
+watch(() => [settings.folder, settings.folderChosen, settings.auto], saveSettings)
 
 function targetKey(): string {
   return `${settings.folder.trim().replace(/[\\/]+$/, '')}|${fileName.value}`.toLowerCase()
@@ -82,6 +89,7 @@ async function loadProject() {
     const info = await props.api.getProjectInfo()
     projectName.value = info.name
     projectFolder.value = info.folder
+    defaultFolder.value = info.defaultFolder ?? ''
   } catch (error) {
     errorText.value = error instanceof Error ? error.message : String(error)
   } finally {
@@ -94,6 +102,30 @@ async function loadProject() {
 
 function useProjectFolder() {
   settings.folder = projectFolder.value
+  settings.folderChosen = true
+}
+
+function folderTyped() {
+  settings.folderChosen = true
+}
+
+async function browseFolder() {
+  if (choosing.value || busy.value) return
+  choosing.value = true
+  errorText.value = ''
+  try {
+    const result = await props.api.chooseFolder(settings.folder.trim())
+    if (!result.ok) throw new Error(result.error || 'Could not open the folder dialog.')
+    if (!result.cancelled && result.folder) {
+      settings.folder = result.folder
+      settings.folderChosen = true
+      scheduleSync()
+    }
+  } catch (error) {
+    errorText.value = error instanceof Error ? error.message : String(error)
+  } finally {
+    choosing.value = false
+  }
 }
 
 async function write(snapshot: SheetSnapshot, force: boolean): Promise<SheetWriteResult> {
@@ -217,11 +249,20 @@ defineExpose({
         <input
           v-model="settings.folder"
           class="edit-field"
-          placeholder="C:\path\to\folder"
+          placeholder="D:\path\to\folder"
           spellcheck="false"
-          :disabled="busy"
+          :disabled="busy || choosing"
+          @input="folderTyped"
         >
       </label>
+      <button
+        class="secondary"
+        :disabled="!designerConnected || busy || choosing"
+        title="Opens a Windows folder dialog on the Designer computer; Designer waits until it is closed"
+        @click="browseFolder"
+      >
+        {{ choosing ? 'Choosing…' : 'Browse…' }}
+      </button>
       <button
         v-if="projectFolder && settings.folder !== projectFolder"
         class="text-button sheet-link"

@@ -60,7 +60,7 @@ Cue numbers follow the disguise schema `X`, `X.Y` or `X.Y.Z`. Only the CUE tag a
 
 TrackForge can keep an Excel file describing the whole Designer project, whatever the source of the tracks (file import, ReaperConnect, automatic cues, or tracks made by hand in Designer). The bar under the tabs controls it.
 
-1. Choose the **Folder**. It defaults to the project folder; **Use project folder** restores that default. The setting is remembered per project.
+1. Choose the **Folder**: type it, or choose **Browse…** to pick it in a Windows folder dialog. The dialog opens on the Designer computer (it can take a second to appear) and Designer waits until it is closed. The default is `D:\` when that drive exists, otherwise the project folder; **Use project folder** switches to the project folder. The choice is remembered per project.
 2. **Update / create sheet** writes it immediately. The file is named `<project name>_trackforge.xlsx` and is created if it does not exist.
 3. **Auto-update** is on by default: the sheet is created when the plugin opens and rewritten after every change TrackForge makes in Designer (file import, ReaperConnect, automatic cues), so it exists whatever the import source. A rewrite only happens when the data changed. Turn it off to update only with the button.
 
