@@ -1,23 +1,17 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { orderTracksForCues } from './cueNumbering'
 import { readOrderDocument } from './orderDocument'
 import {
-  fetchActiveTransports,
-  gotoTrackBody,
   matchRunningOrder,
   moveItem,
   planSetlistWrite,
-  sendTransportCommand,
   setlistPathFor,
-  transportBody,
-  type ActiveTransport,
   type DesignerSetlist,
   type DesignerTransport,
   type OrderMatch,
   type OrderRow,
   type SetlistApi,
-  type TransportCommand,
 } from './setlist'
 
 interface SetlistTrack {
@@ -30,10 +24,9 @@ interface SetlistTrack {
 
 const props = defineProps<{
   designerConnected: boolean
-  designerEndpoint: string
   tracks: SetlistTrack[]
   api: SetlistApi
-  /** True while the tab is shown; live transport status is polled only then. */
+  /** True while the tab is shown; setlists are read the first time it opens. */
   active: boolean
 }>()
 
@@ -41,7 +34,6 @@ const NEW_SETLIST = '__new__'
 
 const setlists = ref<DesignerSetlist[]>([])
 const transports = ref<DesignerTransport[]>([])
-const trackUids = ref<Record<string, string>>({})
 const folder = ref('objects/setlist/')
 const loading = ref(false)
 const writing = ref(false)
@@ -90,7 +82,7 @@ const planText = computed(() => {
     case 'empty': return 'The setlist needs at least one track.'
     case 'unchanged': return needsAssign.value ? 'Same tracks as in Designer; only the transport will change.' : 'In step with Designer.'
     case 'append': return `${order.value.length - designerOrder.value.length} tracks will be added at the end.`
-    default: return 'Order changed or tracks removed. Designer cannot move or remove tracks in a setlist, so TrackForge builds it again in this order, points the transports at it and moves the old one to the Designer trash.'
+    default: return 'Order changed or tracks removed: TrackForge rewrites the setlist in this order. If Designer does not allow that, it builds the setlist again under the same name, points the transports at it and moves the old one to the Designer trash.'
   }
 })
 
@@ -116,11 +108,7 @@ async function reload(keepEdits = false) {
     if (!state.ok) throw new Error(state.error || 'Could not read the setlists from Designer.')
     setlists.value = state.setlists ?? []
     transports.value = state.transports ?? []
-    trackUids.value = state.trackUids ?? {}
     folder.value = state.folder || 'objects/setlist/'
-    if (!transports.value.some(item => item.path === playTransport.value)) {
-      playTransport.value = transports.value[0]?.path ?? ''
-    }
     if (!loaded.value) {
       loaded.value = true
       const first = state.currentSetlistPath && setlists.value.some(item => item.path === state.currentSetlistPath)
@@ -179,6 +167,7 @@ async function write() {
       created: 'Setlist created',
       unchanged: 'Setlist already up to date',
       appended: 'Tracks added to the setlist',
+      updated: 'Setlist updated in the new order',
       rebuilt: 'Setlist rebuilt in the new order; the old one is in the Designer trash',
     }
     resultText.value = `${messages[result.action ?? 'unchanged']}${result.assigned?.length ? ' and assigned to the transport' : ''}.`
@@ -261,79 +250,10 @@ function closeDocument() {
 
 const howLabels = { exact: 'Same name', contains: 'Name in line', similar: 'Similar name', manual: 'Chosen by hand' }
 
-// ---------------------------------------------------------------------------
-// Playback (Designer REST API)
-// ---------------------------------------------------------------------------
-
-const playTransport = ref('')
-const live = ref<ActiveTransport[] | null>(null)
-const commandError = ref('')
-const sending = ref(false)
-
-const playTransportInfo = computed(() => transports.value.find(item => item.path === playTransport.value) ?? null)
-const liveTransport = computed(() => {
-  const info = playTransportInfo.value
-  if (!info || !live.value) return null
-  return live.value.find(item => (info.uid && item.uid === info.uid) || item.name === info.name) ?? null
-})
-const nowPlaying = computed(() => liveTransport.value?.currentTrack?.name || playTransportInfo.value?.trackName || '')
-
-function transportRef() {
-  const info = playTransportInfo.value
-  return { uid: info?.uid || undefined, name: info?.name ?? '' }
-}
-
-async function command(name: TransportCommand) {
-  if (!playTransportInfo.value) return
-  await run(() => sendTransportCommand(props.designerEndpoint, name, transportBody(transportRef())))
-}
-
-async function goToTrack(path: string, play: boolean) {
-  const track = trackByPath.value.get(path)
-  if (!playTransportInfo.value || !track) return
-  await run(async () => {
-    await sendTransportCommand(props.designerEndpoint, 'gototrack',
-      gotoTrackBody(transportRef(), { uid: trackUids.value[path] || undefined, name: track.name }))
-    if (play) await sendTransportCommand(props.designerEndpoint, 'play', transportBody(transportRef()))
-  })
-}
-
-async function run(action: () => Promise<void>) {
-  sending.value = true
-  commandError.value = ''
-  try {
-    await action()
-    await poll()
-  } catch (error) {
-    commandError.value = error instanceof Error ? error.message : String(error)
-  } finally {
-    sending.value = false
-  }
-}
-
-async function poll() {
-  if (!props.designerConnected) return
-  live.value = await fetchActiveTransports(props.designerEndpoint)
-}
-
-let timer: ReturnType<typeof setInterval> | null = null
 watch(() => props.active && props.designerConnected, on => {
-  if (timer) clearInterval(timer)
-  timer = null
-  if (!on) return
-  if (!loaded.value) void reload()
-  void poll()
-  timer = setInterval(() => void poll(), 2000)
+  if (on && !loaded.value) void reload()
 }, { immediate: true })
-onBeforeUnmount(() => { if (timer) clearInterval(timer) })
 
-function isNowPlaying(path: string) {
-  const track = trackByPath.value.get(path)
-  const current = liveTransport.value?.currentTrack
-  if (current && trackUids.value[path] && current.uid === trackUids.value[path]) return true
-  if (current?.name && track && current.name === track.name) return true
-  return !current && playTransportInfo.value?.trackPath === path
-}
 
 function formatLength(seconds: number | null) {
   if (seconds === null || !Number.isFinite(seconds)) return ''
@@ -480,7 +400,7 @@ const totalLength = computed(() => order.value.reduce((sum, path) => sum + (trac
                 v-for="(path, index) in order"
                 :key="path"
                 draggable="true"
-                :class="{ dragging: dragIndex === index, playing: isNowPlaying(path) }"
+                :class="{ dragging: dragIndex === index }"
                 @dragstart="dragIndex = index"
                 @dragover.prevent
                 @drop="onDrop(index)"
@@ -489,7 +409,6 @@ const totalLength = computed(() => order.value.reduce((sum, path) => sum + (trac
                 <td class="row-number">{{ index + 1 }}</td>
                 <td>
                   {{ trackByPath.get(path)?.name ?? path }}
-                  <small v-if="isNowPlaying(path)" class="sub live">On the transport</small>
                 </td>
                 <td class="mono">{{ trackByPath.get(path)?.timecode || '—' }}</td>
                 <td class="mono">{{ trackByPath.get(path)?.cueTag || '—' }}</td>
@@ -497,7 +416,6 @@ const totalLength = computed(() => order.value.reduce((sum, path) => sum + (trac
                 <td class="row-actions">
                   <button class="icon" title="Move up" :disabled="index === 0" @click="move(index, -1)">↑</button>
                   <button class="icon" title="Move down" :disabled="index === order.length - 1" @click="move(index, 1)">↓</button>
-                  <button class="icon" title="Go to this track on the transport" :disabled="!playTransportInfo || sending" @click="goToTrack(path, false)">⇥</button>
                   <button class="icon" title="Remove from the setlist" @click="remove(index)">✕</button>
                 </td>
               </tr>
@@ -522,36 +440,6 @@ const totalLength = computed(() => order.value.reduce((sum, path) => sum + (trac
       </div>
     </section>
 
-    <section class="panel play-panel">
-      <div class="heading">
-        <div>
-          <h2>Playback</h2>
-          <p>Sends commands to the transport through Designer's API.</p>
-        </div>
-        <label class="inline">
-          Transport
-          <select v-model="playTransport">
-            <option v-if="!transports.length" value="">No transport found</option>
-            <option v-for="item in transports" :key="item.path" :value="item.path">{{ item.name }}</option>
-          </select>
-        </label>
-      </div>
-      <p class="now">
-        Now on the transport: <strong>{{ nowPlaying || '—' }}</strong>
-        <template v-if="liveTransport?.playmode"> · {{ liveTransport.playmode }}</template>
-        <template v-else-if="live === null && designerConnected"> · live status not available</template>
-      </p>
-      <div class="transport-buttons">
-        <button class="secondary" :disabled="!playTransportInfo || sending" @click="command('gotoprevtrack')">⏮ Previous track</button>
-        <button class="secondary" :disabled="!playTransportInfo || sending" @click="command('returntostart')">↺ Start of track</button>
-        <button class="primary" :disabled="!playTransportInfo || sending" @click="command('play')">▶ Play</button>
-        <button class="secondary" :disabled="!playTransportInfo || sending" @click="command('playsection')">▶| Play section</button>
-        <button class="secondary" :disabled="!playTransportInfo || sending" @click="command('stop')">■ Stop</button>
-        <button class="secondary" :disabled="!playTransportInfo || sending" @click="command('gotonexttrack')">Next track ⏭</button>
-      </div>
-      <p v-if="commandError" class="notice error">{{ commandError }}</p>
-      <p class="hint">Previous and next follow the setlist assigned to the transport in Designer, so write the setlist first.</p>
-    </section>
   </div>
 </template>
 
@@ -561,9 +449,8 @@ const totalLength = computed(() => order.value.reduce((sum, path) => sum + (trac
 .heading { display: flex; gap: 16px; align-items: flex-start; justify-content: space-between; }
 .heading p { margin-top: 4px; }
 .fields { display: grid; grid-template-columns: repeat(3, minmax(160px, 1fr)); gap: 12px; align-items: end; }
-.fields label, .inline { display: grid; gap: 7px; min-width: 0; color: #dedede; font-size: 11px; font-weight: 600; }
-.inline { min-width: 200px; }
-.fields input, .fields select, .inline select, .edit-field {
+.fields label { display: grid; gap: 7px; min-width: 0; color: #dedede; font-size: 11px; font-weight: 600; }
+.fields input, .fields select, .edit-field {
   width: 100%;
   min-height: 32px;
   padding: 5px 8px;
@@ -622,7 +509,6 @@ details summary { cursor: pointer; font-size: 12px; color: #dedede; }
 .order-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(200px, 1fr); gap: 16px; align-items: start; }
 tbody tr[draggable="true"] { cursor: grab; }
 tbody tr.dragging { opacity: .5; }
-tbody tr.playing { box-shadow: inset 3px 0 0 #81d888; background: #3d4a3e; }
 .row-actions { display: flex; gap: 4px; justify-content: flex-end; white-space: nowrap; }
 .icon {
   min-width: 26px;
@@ -636,7 +522,6 @@ tbody tr.playing { box-shadow: inset 3px 0 0 #81d888; background: #3d4a3e; }
 .icon:hover:not(:disabled) { background: #5a5a5a; }
 .icon:disabled { opacity: .4; }
 .sub { display: block; margin-top: 3px; font-size: 10px; }
-.sub.live { color: #81d888; }
 .available { border: 1px solid var(--designer-border); border-radius: 4px; padding: 10px; max-height: 460px; overflow: auto; }
 .available-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
 .available h3 { font-size: 12px; margin: 0; }
@@ -644,8 +529,6 @@ tbody tr.playing { box-shadow: inset 3px 0 0 #81d888; background: #3d4a3e; }
 .available li { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; font-size: 12px; }
 .muted { color: #9a9a9a; }
 .empty { padding: 18px; text-align: center; }
-.now { font-size: 12px; }
-.transport-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 @media (max-width: 850px) {
   .fields { grid-template-columns: 1fr; }
   .order-grid { grid-template-columns: 1fr; }

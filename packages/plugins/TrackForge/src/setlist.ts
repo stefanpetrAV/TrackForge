@@ -1,7 +1,6 @@
 /**
  * Setlist planning for the Setlist tab: matching a running order (Excel, CSV
- * or PDF) to Designer tracks, deciding how a setlist must be written, and the
- * transport commands sent through Designer's REST API.
+ * or PDF) to Designer tracks and deciding how a setlist must be written.
  *
  * Designer's Python API can only add a track at the end of a setlist. Removing
  * or moving a track means building the setlist again (see trackforge_setlist.py).
@@ -39,8 +38,6 @@ export interface SetlistState {
   transports?: DesignerTransport[]
   currentSetlistPath?: string
   folder?: string
-  /** Designer uid of every track by path, used to address tracks over REST. */
-  trackUids?: Record<string, string>
 }
 
 export interface WriteSetlistRequest {
@@ -54,7 +51,7 @@ export interface WriteSetlistRequest {
 export interface WriteSetlistResult {
   ok: boolean
   error?: string
-  action?: 'created' | 'unchanged' | 'appended' | 'rebuilt'
+  action?: 'created' | 'unchanged' | 'appended' | 'updated' | 'rebuilt'
   path?: string
   name?: string
   replacedPath?: string
@@ -284,87 +281,4 @@ export function pdfItemsToRows(items: PdfTextItem[], tolerance = 3): OrderRow[] 
     const whole = parts.map(part => part.text).join(' ').replace(/\s+/g, ' ').trim()
     return { source: index + 1, cells: cells.length > 1 ? [whole, ...cells] : [whole] }
   })
-}
-
-// ---------------------------------------------------------------------------
-// Transport commands (Designer REST API)
-// ---------------------------------------------------------------------------
-
-export type TransportCommand =
-  | 'play' | 'stop' | 'playsection' | 'returntostart' | 'gotonexttrack' | 'gotoprevtrack'
-
-export interface TransportRef {
-  uid?: string
-  name?: string
-}
-
-function ref(item: TransportRef): TransportRef {
-  return item.uid ? { uid: item.uid } : { name: item.name ?? '' }
-}
-
-/** Request body for play, stop and the other commands that only name a transport. */
-export function transportBody(transport: TransportRef) {
-  return { transports: [ref(transport)] }
-}
-
-/** Request body for gototrack. */
-export function gotoTrackBody(transport: TransportRef, track: TransportRef, playmode = '') {
-  return { transports: [{ transport: ref(transport), track: ref(track), playmode }] }
-}
-
-export async function sendTransportCommand(endpoint: string, command: TransportCommand | 'gototrack', body: unknown): Promise<void> {
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), 5000)
-  try {
-    const response = await fetch(`http://${endpoint}/api/session/transport/${command}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-      signal: controller.signal,
-    })
-    const text = await response.text()
-    let message = ''
-    try {
-      const parsed = JSON.parse(text)
-      if (parsed?.status?.code) message = parsed.status.message || `code ${parsed.status.code}`
-    } catch {
-      // Not JSON; the HTTP status says enough.
-    }
-    if (!response.ok) throw new Error(`Designer answered HTTP ${response.status}${message ? ` · ${message}` : ''}`)
-    if (message) throw new Error(message)
-  } catch (error) {
-    if ((error as Error)?.name === 'AbortError') throw new Error('Designer did not answer the transport command in time.')
-    throw error
-  } finally {
-    clearTimeout(timer)
-  }
-}
-
-export interface ActiveTransport {
-  uid: string
-  name: string
-  playmode: string
-  currentTrack: { uid: string; name: string } | null
-}
-
-/** Live transport state from GET /api/session/transport/activetransport, or null. */
-export async function fetchActiveTransports(endpoint: string): Promise<ActiveTransport[] | null> {
-  try {
-    const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), 2000)
-    const response = await fetch(`http://${endpoint}/api/session/transport/activetransport`, { signal: controller.signal })
-    clearTimeout(timer)
-    if (!response.ok) return null
-    const body = await response.json()
-    const list = Array.isArray(body?.result) ? body.result : null
-    if (!list) return null
-    return list.map((item: Record<string, any>) => ({
-      uid: String(item.uid ?? ''),
-      name: String(item.name ?? ''),
-      playmode: String(item.playmode ?? ''),
-      currentTrack: item.currentTrack ? { uid: String(item.currentTrack.uid ?? ''), name: String(item.currentTrack.name ?? '') } : null,
-    }))
-  } catch {
-    return null
-  }
 }

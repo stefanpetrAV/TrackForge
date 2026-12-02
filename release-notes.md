@@ -1,4 +1,4 @@
-# TrackForge v0.5.0
+# TrackForge v0.5.1
 
 This release adds **setlist management**.
 
@@ -6,13 +6,13 @@ This release adds **setlist management**.
 
 - New **Setlist** tab: create or update a Designer setlist, set its running order by dragging rows or with arrows, and assign it to a transport.
 - **Order from a document**: read the running order from an Excel, CSV or PDF file, with or without timecodes. Lines are matched to tracks by name, ignoring numbering and durations; similar spellings are accepted and lines without a track can be assigned by hand.
-- Designer can only add tracks at the end of a setlist, so when the order changes TrackForge builds the setlist again under the same name, moves the transports to it and puts the old one in the Designer trash.
-- **Playback** controls through Designer's transport API: go to track, play, play section, stop, start of track, previous and next track, with the track on the transport highlighted.
+- The whole track list is written in the new order. On Designer versions that can only add tracks at the end, TrackForge appends new tracks and, when the order changes, builds the setlist again under the same name, moves the transports to it and puts the old one in the Designer trash.
 - New `Setlists` worksheet in the project spreadsheet.
 
 ## Notes
 
-- Setlist writing relies on Designer's Python `SetList` API (add track, list tracks) and playback on the REST transport API. Test on a copy of the project first.
+- v0.5.1 fixes "'SetList' object has no attribute 'addTrack'" on Designer versions without that call, and removes the playback controls.
+- Setlist writing relies on Designer's Python `SetList` API. Test on a copy of the project first.
 - A scanned PDF has no text: export the running order from its original program.
 
 ---

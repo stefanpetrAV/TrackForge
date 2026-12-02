@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import {
-  gotoTrackBody,
   matchRunningOrder,
   moveItem,
   orderLineKey,
@@ -8,7 +7,6 @@ import {
   planSetlistWrite,
   setlistPathFor,
   similarity,
-  transportBody,
   type OrderRow,
 } from './setlist'
 
@@ -113,12 +111,5 @@ describe('pdfItemsToRows', () => {
       'objects/track/outro.apx',
       'objects/track/love.apx',
     ])
-  })
-})
-
-it('addresses transports and tracks by uid when known', () => {
-  expect(transportBody({ uid: '12', name: 'tm' })).toEqual({ transports: [{ uid: '12' }] })
-  expect(gotoTrackBody({ name: 'tm' }, { uid: '7', name: 'Intro' })).toEqual({
-    transports: [{ transport: { name: 'tm' }, track: { uid: '7' }, playmode: '' }],
   })
 })

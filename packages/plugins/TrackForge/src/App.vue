@@ -514,7 +514,6 @@ onMounted(async () => {
     <main v-show="activeTab === 'setlist'">
       <SetlistManager
         :designer-connected="connected"
-        :designer-endpoint="endpoint"
         :tracks="existingTracks"
         :api="setlistApi"
         :active="activeTab === 'setlist'"

@@ -232,27 +232,75 @@ def getSetlistState():
         current = _path_of(guisystem.currentSetList)
     except:
         pass
-    track_uids = {}
-    try:
-        import d3
-
-        for track in _items(resourceManager.allResources(d3.Track)):
-            track_uids[_path_of(track)] = _uid_of(track)
-    except:
-        pass
     return _json_result({
         "ok": True,
         "setlists": setlists,
         "transports": transports,
         "currentSetlistPath": current,
         "folder": _setlist_folder(),
-        "trackUids": track_uids,
     })
 
 
-def _add_tracks(setlist, tracks):
-    for track in tracks:
-        setlist.addTrack(track)
+def _try_assign(setlist, tracks, expected):
+    """Sets the whole track list at once; True when Designer took it as given."""
+    for value in (list(tracks), tuple(tracks)):
+        try:
+            setlist.tracks = value
+        except:
+            continue
+        if _track_paths(setlist) == expected:
+            return True
+    return False
+
+
+def _try_append(setlist, tracks, expected):
+    """Adds tracks at the end, with whichever call this Designer version has."""
+    for name in ("addTrack", "appendTrack", "add"):
+        method = getattr(setlist, name, None)
+        if method is None:
+            continue
+        try:
+            for track in tracks:
+                method(track)
+        except:
+            continue
+        if _track_paths(setlist) == expected:
+            return True
+    # Some versions hand back the live list.
+    try:
+        sequence = setlist.tracks
+        for track in tracks:
+            sequence.append(track)
+        if _track_paths(setlist) == expected:
+            return True
+    except:
+        pass
+    return False
+
+
+def _api_hint(setlist):
+    names = []
+    try:
+        for name in dir(setlist):
+            lower = name.lower()
+            if not name.startswith("_") and any(word in lower for word in ("track", "add", "insert", "append", "list", "item")):
+                names.append(name)
+    except:
+        pass
+    return u", ".join(names) or u"none"
+
+
+def _write_tracks(setlist, tracks, expected, current):
+    """Makes the setlist hold `expected`. Returns "assigned", "appended" or None."""
+    try:
+        markDirty(setlist)
+    except:
+        pass
+    if _try_assign(setlist, tracks, expected):
+        return "assigned"
+    if current == expected[:len(current)] and _try_append(setlist, tracks[len(current):], expected):
+        return "appended"
+    return None
 
 
 def _assign(transport_paths, setlist):
@@ -362,18 +410,32 @@ def writeSetlist(request_json):
         old_path = u""
         if current == track_paths:
             action = "created" if created else "unchanged"
-        elif current == track_paths[:len(current)]:
-            step = "adding tracks"
-            try:
-                markDirty(setlist)
-            except:
-                pass
-            _add_tracks(setlist, tracks[len(current):])
-            _save(setlist)
-            action = "created" if created else "appended"
         else:
-            # Order changed or tracks removed: there is no remove or move call,
-            # so build a new setlist under the same name.
+            step = "writing the tracks"
+            how = _write_tracks(setlist, tracks, track_paths, current)
+            if how is not None:
+                _save(setlist)
+                if created:
+                    action = "created"
+                elif how == "appended":
+                    action = "appended"
+                else:
+                    action = "updated"
+            elif current == track_paths[:len(current)]:
+                if created:
+                    # Do not leave an empty setlist behind.
+                    try:
+                        setlist.moveToTrash()
+                    except:
+                        pass
+                return _json_result({
+                    "ok": False,
+                    "error": u"This Designer version gives no way to add tracks to a setlist from Python. SetList offers: %s." % _api_hint(setlist),
+                    "path": _path_of(setlist),
+                })
+        if action == "unchanged" and current != track_paths:
+            # Order changed or tracks removed and the list cannot be set as a
+            # whole: build a new setlist under the same name.
             step = "rebuilding the setlist"
             old = setlist
             old_path = _path_of(old)
@@ -396,7 +458,11 @@ def writeSetlist(request_json):
             setlist = _create_setlist(new_path)
             if setlist is None:
                 return _json_result({"ok": False, "error": "Designer could not create the new setlist."})
-            _add_tracks(setlist, tracks)
+            if not _try_append(setlist, tracks, track_paths):
+                return _json_result({
+                    "ok": False,
+                    "error": u"This Designer version gives no way to add tracks to a setlist from Python. SetList offers: %s." % _api_hint(setlist),
+                })
             _save(setlist)
             step = "moving the transports to the new setlist"
             _assign([_path_of(t) for t in pointing], setlist)
