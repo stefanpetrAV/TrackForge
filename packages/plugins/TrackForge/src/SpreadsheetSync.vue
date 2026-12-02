@@ -2,25 +2,28 @@
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import {
   base64ToBytes,
-  buildSheetSnapshot,
+  buildSheetModels,
   bytesToBase64,
   diffSnapshots,
   readWorkbook,
   sheetFileName,
+  snapshotOf,
   snapshotsEqual,
-  writeWorkbook,
   type CellChange,
+  type SheetModel,
   type SheetSnapshot,
 } from './projectSheet'
+import { writeStyledWorkbook } from './sheetWorkbook'
 import type { SpreadsheetApi, SheetWriteResult } from './spreadsheetApi'
 
 const props = defineProps<{
   designerConnected: boolean
+  designerEndpoint: string
+  pluginVersion: string
   api: SpreadsheetApi
 }>()
 
 interface StoredState {
-  folder: string
   auto: boolean
   /** Fingerprint and content of the last file TrackForge wrote, per file path. */
   written: Record<string, { fingerprint: string; snapshot: SheetSnapshot }>
@@ -30,7 +33,10 @@ const storagePrefix = 'trackforge.sheet.'
 const projectName = ref('')
 const projectFolder = ref('')
 const loadingProject = ref(true)
-const settings = reactive<StoredState>({ folder: '', auto: false, written: {} })
+const settings = reactive<StoredState>({ auto: false, written: {} })
+/** The TrackForge plugin folder; the sheet is always written there. */
+const folder = ref('')
+const folderFallback = ref(false)
 const busy = ref(false)
 const statusText = ref('')
 const errorText = ref('')
@@ -41,7 +47,7 @@ let rerun = false
 
 const fileName = computed(() => sheetFileName(projectName.value))
 const storageKey = computed(() => storagePrefix + (projectName.value || 'default'))
-const canSync = computed(() => props.designerConnected && !loadingProject.value && Boolean(settings.folder.trim()))
+const canSync = computed(() => props.designerConnected && !loadingProject.value && Boolean(folder.value))
 
 function loadSettings() {
   let saved: Partial<StoredState> = {}
@@ -50,7 +56,6 @@ function loadSettings() {
   } catch {
     saved = {}
   }
-  settings.folder = saved.folder || projectFolder.value
   // On by default, so the sheet is created and kept updated without a first
   // click, whatever the import source.
   settings.auto = saved.auto === undefined ? true : Boolean(saved.auto)
@@ -59,17 +64,17 @@ function loadSettings() {
 
 function saveSettings() {
   try {
-    localStorage.setItem(storageKey.value, JSON.stringify(settings))
+    localStorage.setItem(storageKey.value, JSON.stringify({ auto: settings.auto, written: settings.written }))
   } catch {
     // Without storage the sheet still works; manual edits are then always
     // reported because the last written content is unknown.
   }
 }
 
-watch(() => [settings.folder, settings.auto], saveSettings)
+watch(() => settings.auto, saveSettings)
 
 function targetKey(): string {
-  return `${settings.folder.trim().replace(/[\\/]+$/, '')}|${fileName.value}`.toLowerCase()
+  return `${folder.value.replace(/[\\/]+$/, '')}|${fileName.value}`.toLowerCase()
 }
 
 function time(): string {
@@ -82,6 +87,10 @@ async function loadProject() {
     const info = await props.api.getProjectInfo()
     projectName.value = info.name
     projectFolder.value = info.folder
+    const plugin = await props.api.findPluginFolder(info.folder)
+    if (!plugin.ok || !plugin.folder) throw new Error(plugin.error || 'Could not find the TrackForge plugin folder.')
+    folder.value = plugin.folder
+    folderFallback.value = Boolean(plugin.fallback)
   } catch (error) {
     errorText.value = error instanceof Error ? error.message : String(error)
   } finally {
@@ -92,16 +101,12 @@ async function loadProject() {
   scheduleSync()
 }
 
-function useProjectFolder() {
-  settings.folder = projectFolder.value
-}
-
-async function write(snapshot: SheetSnapshot, force: boolean): Promise<SheetWriteResult> {
+async function write(models: SheetModel[], force: boolean): Promise<SheetWriteResult> {
   const key = targetKey()
   return props.api.writeSheet({
-    folder: settings.folder.trim(),
+    folder: folder.value,
     filename: fileName.value,
-    data: bytesToBase64(writeWorkbook(snapshot)),
+    data: bytesToBase64(await writeStyledWorkbook(models)),
     expected: settings.written[key]?.fingerprint ?? '',
     force,
   })
@@ -121,12 +126,20 @@ async function sync(mode: 'manual' | 'auto', force = false) {
   errorText.value = ''
   if (mode === 'manual' || force) conflict.value = null
   try {
-    const snapshot = buildSheetSnapshot(await props.api.getSheetData())
+    const models = buildSheetModels(await props.api.getSheetData(), {
+      projectName: projectName.value,
+      projectFolder: projectFolder.value,
+      fileName: fileName.value,
+      designerEndpoint: props.designerEndpoint,
+      pluginVersion: props.pluginVersion,
+      generatedAt: new Date(),
+    })
+    const snapshot = snapshotOf(models)
     const key = targetKey()
     const previous = settings.written[key]
     if (mode === 'auto' && !force && previous && snapshotsEqual(previous.snapshot, snapshot)) return
 
-    let result = await write(snapshot, force)
+    let result = await write(models, force)
     if (!result.ok && result.kind === 'modified') {
       let changes: CellChange[] = []
       let unreadable = !result.current
@@ -139,7 +152,7 @@ async function sync(mode: 'manual' | 'auto', force = false) {
       }
       if (previous && !unreadable && !changes.length) {
         // Saved again (for example by Excel) without changing any value.
-        result = await write(snapshot, true)
+        result = await write(models, true)
       } else {
         conflict.value = { path: result.path ?? fileName.value, known: Boolean(previous), changes, unreadable }
         statusText.value = ''
@@ -212,26 +225,12 @@ defineExpose({
         <strong>Project spreadsheet</strong>
         <small>{{ loadingProject ? 'Reading project…' : fileName }}</small>
       </div>
-      <label class="sheet-folder">
-        <span>Folder</span>
-        <input
-          v-model="settings.folder"
-          class="edit-field"
-          placeholder="C:\path\to\folder"
-          spellcheck="false"
-          :disabled="busy"
-        >
-      </label>
-      <button
-        v-if="projectFolder && settings.folder !== projectFolder"
-        class="text-button sheet-link"
-        :disabled="busy"
-        @click="useProjectFolder"
-      >
-        Use project folder
-      </button>
+      <div class="sheet-folder" :title="folder">
+        <span>Saved in</span>
+        <code>{{ folder || '…' }}</code>
+      </div>
       <label class="sheet-auto" title="Rewrite the sheet after every change made with TrackForge">
-        <input v-model="settings.auto" type="checkbox" :disabled="busy || !settings.folder.trim()">
+        <input v-model="settings.auto" type="checkbox" :disabled="busy || !folder">
         Auto-update
       </label>
       <button class="primary" :disabled="!canSync || busy" @click="sync('manual')">
@@ -239,6 +238,9 @@ defineExpose({
       </button>
     </div>
     <p v-if="statusText && !conflict" class="sheet-status" :title="lastPath">{{ statusText }}<template v-if="lastPath"> · {{ lastPath }}</template></p>
+    <p v-if="folderFallback" class="sheet-status">
+      The TrackForge folder was not found under the project's plugins folder, so the sheet is saved in the project folder.
+    </p>
     <p v-if="errorText" class="sheet-status failure">{{ errorText }}</p>
 
     <div v-if="conflict" class="sheet-conflict">
@@ -282,7 +284,7 @@ defineExpose({
 .sheet-title strong { font-size: 13px; }
 .sheet-title small { color: var(--designer-muted); font-size: 11px; }
 .sheet-folder { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 240px; color: #dedede; font-size: 11px; font-weight: 600; }
-.sheet-folder input { flex: 1; font-family: Consolas, monospace; }
+.sheet-folder code { flex: 1; overflow: hidden; color: #eeeeee; font-family: Consolas, monospace; font-size: 11px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
 .sheet-link { margin-left: 0; font-size: 11px; }
 .sheet-auto { display: inline-flex; align-items: center; gap: 6px; color: #dedede; font-size: 11px; }
 .sheet-auto input { accent-color: var(--designer-green-hover); }

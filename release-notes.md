@@ -1,3 +1,30 @@
+# TrackForge v0.4.1
+
+This release adds **automatic cues** and a **project spreadsheet** that TrackForge creates and keeps up to date for the whole Designer project.
+
+## Highlights
+
+- New **Auto cues** tab: one unique CUE tag per track at 30 s, in section 0 before the TC tag. Numbering from 0, 10 or 100 with an optional increment, or X.Y.Z; tracks numbered in show order, duplicates flagged.
+- New **project spreadsheet** `<project name>_trackforge.xlsx`, saved in the TrackForge plugin folder:
+  - `Overview`: project info and summary
+  - `Tracks`: every track, including tracks made by hand, with all TC tags, cues and notes
+  - `Media`: media on each track layer with the **version in timeline**, highlighted when a newer `v###` file exists in the project
+  - `Events`: every TC tag, cue and note with its time in the track
+  - `Session`: machines in the d3 network and session properties
+- Styled workbook with the TrackForge logo, project banner, green headers, banded rows, filters and landscape print setup.
+- Auto-update after every change made from TrackForge (import, ReaperConnect, auto cues), and an **Update / create sheet** button.
+- **Manual edits are protected**: if the file was changed by hand, TrackForge lists the changed cells and asks whether to overwrite or keep them.
+- Designer errors are shown with Designer's own message instead of "Request failed with status code 500".
+
+## Notes
+
+- **Back up the spreadsheet before updating the plugin**: it lives in the `TrackForge` plugin folder and is deleted if the whole folder is replaced.
+- Close the spreadsheet in Excel before TrackForge updates it.
+- Media and Session data depend on what Designer's Python API exposes; anything it does not report is left empty.
+- As always, test on a copy of the project before applying a large set of changes.
+
+---
+
 # TrackForge v0.2.0
 
 This release adds **ReaperConnect**, a new tab that reads regions straight from a running REAPER project, on the same computer or another one on the network, and compares them with the tracks in Designer. No CSV export is needed anymore to keep track TCs aligned with the REAPER session.

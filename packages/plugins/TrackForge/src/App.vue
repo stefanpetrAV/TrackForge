@@ -10,10 +10,12 @@ import {
   type ImportRecord,
 } from './importParser'
 import { trackforge } from './trackforge.py'
+import { trackforge_sheet } from './trackforge_sheet.py'
 import ReaperConnect from './ReaperConnect.vue'
 import SpreadsheetSync from './SpreadsheetSync.vue'
-import { fetchProjectFromDesigner, type ProjectInfo, type SpreadsheetApi } from './spreadsheetApi'
-import type { SheetTrack } from './projectSheet'
+import { fetchProjectFromDesigner, type PluginFolder, type ProjectInfo, type SpreadsheetApi } from './spreadsheetApi'
+import type { SheetData } from './projectSheet'
+import { PLUGIN_VERSION } from './version'
 import AutoCues from './AutoCues.vue'
 import type { AutoCuesApi, CueTagResult } from './cueNumbering'
 import { fetchReaperDirect } from './reaperRegions'
@@ -64,11 +66,15 @@ const {
   syncTrack,
   setCueTag,
   reaperRequest,
+  registration,
+} = trackforge(endpoint.value)
+const {
   getProjectInfo,
   getProjectSheetData,
   writeSheetFile,
-  registration,
-} = trackforge(endpoint.value)
+  findPluginFolder,
+  registration: sheetRegistration,
+} = trackforge_sheet(endpoint.value)
 const sheetSync = ref<InstanceType<typeof SpreadsheetSync> | null>(null)
 
 const activeTab = ref<'import' | 'reaper' | 'cues'>('import')
@@ -109,6 +115,43 @@ function parseResponse<T>(response: { returnValue?: string }): T {
   if (typeof decoded === 'string') decoded = JSON.parse(decoded)
   if (!decoded || typeof decoded !== 'object') throw new Error('Unrecognized response from Designer.')
   return decoded as T
+}
+
+/**
+ * Readable text for a failed Designer request. Axios only says "Request failed
+ * with status code 500"; Designer puts the Python error in the response body.
+ */
+function describeDesignerError(error: unknown, context: string): Error {
+  const response = (error as { response?: { status?: number; data?: unknown } })?.response
+  if (!response) return error instanceof Error ? error : new Error(String(error))
+  const data = response.data as { status?: { message?: string }; pythonLog?: string; d3Log?: string } | string | undefined
+  const details = typeof data === 'string'
+    ? data
+    : [data?.status?.message, data?.pythonLog, data?.d3Log].filter(Boolean).join(' · ')
+  return new Error(`${context}: Designer answered HTTP ${response.status ?? '?'}${details ? ` · ${details.trim().slice(0, 600)}` : ''}`)
+}
+
+/** Waits for a TrackForge Python module to be registered in Designer. */
+async function pythonReady(module: 'trackforge' | 'trackforge_sheet' = 'trackforge') {
+  try {
+    await (module === 'trackforge' ? registration : sheetRegistration)
+  } catch (error) {
+    throw describeDesignerError(error, `Designer could not load the ${module} Python module`)
+  }
+}
+
+/** Runs a Python call, turning HTTP errors into readable messages. */
+async function callPython<T>(
+  name: string,
+  call: () => Promise<{ returnValue?: string }>,
+  module: 'trackforge' | 'trackforge_sheet' = 'trackforge',
+): Promise<T> {
+  await pythonReady(module)
+  try {
+    return parseResponse<T>(await call())
+  } catch (error) {
+    throw describeDesignerError(error, `Designer call ${name} failed`)
+  }
 }
 
 function existingTrackFor(row: PreviewTrack): DesignerTrack | undefined {
@@ -194,7 +237,7 @@ function changeColumns() {
 }
 
 async function refreshExistingTracks() {
-  const result = parseResponse<ApiResult<DesignerTrack[]>>(await getExistingTracks())
+  const result = await callPython<ApiResult<DesignerTrack[]>>('getExistingTracks', () => getExistingTracks())
   if (!result.ok || !result.tracks) {
     throw new Error(result.error || 'Could not read existing tracks from Designer.')
   }
@@ -333,29 +376,38 @@ const reaperApi: ReaperConnectApi = {
 
 const spreadsheetApi: SpreadsheetApi = {
   async getProjectInfo() {
-    await registration
     const fromRest = await fetchProjectFromDesigner(endpoint.value)
     let fromPython: ProjectInfo = { name: '', folder: '' }
+    let pythonError: Error | null = null
     try {
-      const result = parseResponse<{ ok: boolean; name?: string; folder?: string }>(await getProjectInfo())
-      if (result.ok) fromPython = { name: result.name ?? '', folder: result.folder ?? '' }
-    } catch {
-      // REST result, if any, is still used.
+      const result = await callPython<ProjectInfo & { ok: boolean }>('getProjectInfo', () => getProjectInfo(), 'trackforge_sheet')
+      if (result.ok) {
+        fromPython = { name: result.name ?? '', folder: result.folder ?? '' }
+      }
+    } catch (error) {
+      pythonError = error instanceof Error ? error : new Error(String(error))
     }
-    return {
+    const info = {
       name: fromRest?.name || fromPython.name,
       folder: fromRest?.folder || fromPython.folder,
     }
+    // Without the project name the sheet cannot be named; otherwise the
+    // error shows up again on the first write.
+    if (!info.name && pythonError) throw pythonError
+    return info
   },
   async getSheetData() {
-    await registration
-    const result = parseResponse<{ ok: boolean; error?: string; tracks?: SheetTrack[] }>(await getProjectSheetData())
+    const result = await callPython<{ ok: boolean; error?: string } & Partial<SheetData>>(
+      'getProjectSheetData', () => getProjectSheetData(), 'trackforge_sheet')
     if (!result.ok || !result.tracks) throw new Error(result.error || 'Could not read the project from Designer.')
-    return result.tracks
+    return { tracks: result.tracks, projectMedia: result.projectMedia ?? [], session: result.session }
   },
   async writeSheet(request) {
-    await registration
-    return parseResponse(await writeSheetFile(JSON.stringify(request)))
+    return callPython('writeSheetFile', () => writeSheetFile(JSON.stringify(request)), 'trackforge_sheet')
+  },
+  async findPluginFolder(projectFolder) {
+    return callPython<PluginFolder>(
+      'findPluginFolder', () => findPluginFolder(JSON.stringify({ projectFolder })), 'trackforge_sheet')
   },
 }
 
@@ -368,7 +420,7 @@ const autoCuesApi: AutoCuesApi = {
 
 onMounted(async () => {
   try {
-    await registration
+    await pythonReady()
     await refreshExistingTracks()
   } catch (error) {
     designerError.value = error instanceof Error ? error.message : String(error)
@@ -407,7 +459,7 @@ onMounted(async () => {
       <button class="tab" :class="{ active: activeTab === 'cues' }" @click="activeTab = 'cues'">Auto cues</button>
     </nav>
 
-    <SpreadsheetSync ref="sheetSync" class="sheet-sync" :designer-connected="connected" :api="spreadsheetApi" />
+    <SpreadsheetSync ref="sheetSync" class="sheet-sync" :designer-connected="connected" :designer-endpoint="endpoint" :plugin-version="PLUGIN_VERSION" :api="spreadsheetApi" />
 
     <main v-show="activeTab === 'reaper'">
       <ReaperConnect

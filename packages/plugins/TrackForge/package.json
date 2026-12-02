@@ -2,7 +2,7 @@
   "name": "trackforge",
   "private": true,
   "type": "module",
-  "version": "0.2.0",
+  "version": "0.4.1",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
@@ -13,6 +13,7 @@
     "@disguise-one/designer-pythonapi": "github:disguise-one/designer-pythonapi",
     "@disguise-one/vue-liveupdate": "github:disguise-one/vue-liveupdate",
     "@e965/xlsx": "^0.20.3",
+    "exceljs": "^4.4.0",
     "vue": "^3.4.0"
   },
   "devDependencies": {

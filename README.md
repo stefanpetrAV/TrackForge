@@ -1,14 +1,14 @@
 # TrackForge
 
-**TrackForge** is a local plugin for Disguise Designer. It imports CSV or Excel `.xlsx` track lists, previews the changes, and creates tracks or updates the timecode (TC) tag on existing tracks.
+**TrackForge** is a local plugin for Disguise Designer. It imports CSV or Excel `.xlsx` track lists or REAPER regions, previews the changes, and creates tracks or updates the timecode (TC) tag on existing tracks. It can add one automatic cue per track and keeps an Excel spreadsheet of the whole project (tracks, TC tags, cues, notes, media versions, d3 network) up to date.
 
-**Ready-to-install release:** [TrackForge-v0.2.0.zip](./release/TrackForge-v0.2.0.zip)
+**Ready-to-install release:** [TrackForge-v0.4.1.zip](./release/TrackForge-v0.4.1.zip)
 
 ## GitHub release and source
 
 The GitHub release ZIP contains the ready-to-install plugin folder. Extract it and copy the included `TrackForge` folder to the project's `plugins` folder. The GitHub repository also includes the plugin source under `packages/plugins/TrackForge`.
 
-TrackForge source is a plugin package for `d3-plugin-toolkit`; build it from that toolkit workspace with `npm run build --workspace=trackforge`. The resulting files are written to the package's `dist` folder.
+TrackForge source is a plugin package for `d3-plugin-toolkit`; build it from that toolkit workspace with `npm run build --workspace=trackforge`. The resulting files are written to the package's `dist` folder. Since v0.4.0 the package also depends on `exceljs`, used to write the styled project spreadsheet.
 
 ## Installation
 
@@ -22,7 +22,7 @@ TrackForge source is a plugin package for `d3-plugin-toolkit`; build it from tha
 3. Confirm that `d3plugin.json`, `index.html`, `icon.png`, `icon.svg`, and the `assets` folder are directly inside `TrackForge`.
 4. Reopen the project in Designer and launch TrackForge from the plugin list.
 
-Keep a backup of an existing plugin folder before replacing it. The plugin folder location can vary by project setup; if TrackForge does not appear, check that the manifest is in the folder Designer scans for plugins.
+Keep a backup of an existing plugin folder before replacing it, including the project spreadsheet (`<project name>_trackforge.xlsx`) that TrackForge saves there. The plugin folder location can vary by project setup; if TrackForge does not appear, check that the manifest is in the folder Designer scans for plugins.
 
 ## Usage
 
@@ -60,16 +60,23 @@ Cue numbers follow the disguise schema `X`, `X.Y` or `X.Y.Z`. Only the CUE tag a
 
 TrackForge can keep an Excel file describing the whole Designer project, whatever the source of the tracks (file import, ReaperConnect, automatic cues, or tracks made by hand in Designer). The bar under the tabs controls it.
 
-1. Choose the **Folder**. It defaults to the project folder; **Use project folder** restores that default. The setting is remembered per project.
+1. The sheet is saved in the TrackForge plugin folder of the project (`<project folder>\plugins\TrackForge`). If that folder is not found, it is saved in the project folder. **Copy the sheet somewhere else before replacing the plugin folder with a new version**, otherwise it is deleted with the old plugin files.
 2. **Update / create sheet** writes it immediately. The file is named `<project name>_trackforge.xlsx` and is created if it does not exist.
 3. **Auto-update** is on by default: the sheet is created when the plugin opens and rewritten after every change TrackForge makes in Designer (file import, ReaperConnect, automatic cues), so it exists whatever the import source. A rewrite only happens when the data changed. Turn it off to update only with the button.
 
-The file has two worksheets:
+The file is formatted for reading and printing, with the TrackForge logo, the project name and a header on every worksheet:
 
 | Worksheet | Content |
 | --- | --- |
-| `Tracks` | One row per track: name, all TC tags, cues, notes (several values separated by ` \| `), number of sections, length, Designer path. |
+| `Overview` | Project name and folder, last update, Designer version, and a summary: tracks, TC tags, cues, notes, media, media with a newer version, machines. |
+| `Tracks` | One row per track: name, all TC tags, cues, notes (several values separated by ` \| `), number of media, sections, length, Designer path. |
+| `Media` | One row per media key on a track layer: track, layer, layer type, media file, **version in timeline**, version status, key time, layer start and end, disabled layers, Designer path. |
 | `Events` | One row per TC tag, cue, note or other tag: track, section, time from the start of the track, type, value. |
+| `Session` | The machines in the d3 network (name, hostname, IP, role, type, software version, status) and other session properties Designer reports. |
+
+The version in timeline is the version Designer reports for the media, or the `v###` number in the file name (for example `intro_v003.mov`). When the project holds a higher version of the same file, the version status says *Newer version v### available*.
+
+Changes to the Session worksheet alone (for example a machine going offline) do not trigger an automatic rewrite; they are written with the next change or with **Update / create sheet**.
 
 **Manual edits.** TrackForge remembers what it last wrote. If the file was changed by hand since then, it does not overwrite it: it lists the changed cells and asks whether to **Overwrite** with the current Designer data or **Keep my edits** (automatic updates then pause until you update the sheet again). A file with the same name that TrackForge did not write is treated the same way. Close the file in Excel before an update, because Windows locks open files.
 
@@ -116,6 +123,8 @@ Test on a copy of the project before applying a large or important track list.
 - **An operation fails:** Read the row's status message and verify that the project is writable and Designer remains connected.
 - **REAPER not reachable:** Check that REAPER is open, that its web interface uses the port entered in TrackForge, and that the firewall on the REAPER computer allows incoming connections from the Designer machine. The detail in brackets after the message shows the network error.
 - **Region TCs are offset:** Check the frame rate and the project start TC in ReaperConnect; they must match the REAPER project settings.
+- **The spreadsheet is not written:** Read the message in the spreadsheet bar; it includes Designer's own error. Close the file in Excel, which locks it, and check that the plugin folder is writable.
+- **Media or Session worksheet is empty:** Designer did not expose that information through its Python API on this version; send the message or a screenshot to the developer.
 
 ---
 
@@ -125,15 +134,15 @@ Created by Stefano Petroni
 
 # TrackForge (Italiano)
 
-**TrackForge** è un plugin locale per Disguise Designer. Importa scalette CSV o Excel `.xlsx`, mostra un'anteprima delle modifiche e crea le track oppure aggiorna il tag timecode (TC) delle track esistenti.
+**TrackForge** è un plugin locale per Disguise Designer. Importa scalette CSV o Excel `.xlsx` o le region di REAPER, mostra un'anteprima delle modifiche e crea le track oppure aggiorna il tag timecode (TC) delle track esistenti. Può aggiungere una cue automatica per track e tiene aggiornato un foglio Excel con tutto il progetto (track, tag TC, cue, note, versioni dei media, rete d3).
 
-**Release pronta per l'installazione:** [TrackForge-v0.2.0.zip](./release/TrackForge-v0.2.0.zip)
+**Release pronta per l'installazione:** [TrackForge-v0.4.1.zip](./release/TrackForge-v0.4.1.zip)
 
 ## Release GitHub e sorgenti
 
 Lo ZIP della release GitHub contiene la cartella plugin pronta per l'installazione. Estrailo e copia la cartella `TrackForge` inclusa nella cartella `plugins` del progetto. Il repository GitHub include anche il codice sorgente del plugin in `packages/plugins/TrackForge`.
 
-Il sorgente TrackForge è un pacchetto per `d3-plugin-toolkit`; per compilarlo, usa il workspace del toolkit con `npm run build --workspace=trackforge`. I file risultanti vengono scritti nella cartella `dist` del pacchetto.
+Il sorgente TrackForge è un pacchetto per `d3-plugin-toolkit`; per compilarlo, usa il workspace del toolkit con `npm run build --workspace=trackforge`. I file risultanti vengono scritti nella cartella `dist` del pacchetto. Dalla v0.4.0 il pacchetto usa anche `exceljs`, per scrivere il foglio di progetto formattato.
 
 ## Installazione
 
@@ -147,7 +156,7 @@ Il sorgente TrackForge è un pacchetto per `d3-plugin-toolkit`; per compilarlo, 
 3. Verifica che `d3plugin.json`, `index.html`, `icon.png`, `icon.svg` e la cartella `assets` si trovino direttamente dentro `TrackForge`.
 4. Riapri il progetto in Designer e avvia TrackForge dall'elenco dei plugin.
 
-Prima di sostituire un plugin già installato, conserva una copia di backup della cartella. Il percorso dei plugin può variare in base alla configurazione del progetto; se TrackForge non compare, verifica che il manifest si trovi nella cartella esaminata da Designer.
+Prima di sostituire un plugin già installato, conserva una copia di backup della cartella, compreso il foglio di progetto (`<nome progetto>_trackforge.xlsx`) che TrackForge salva lì dentro. Il percorso dei plugin può variare in base alla configurazione del progetto; se TrackForge non compare, verifica che il manifest si trovi nella cartella esaminata da Designer.
 
 ## Utilizzo
 
@@ -180,6 +189,28 @@ La scheda **Auto cues** aggiunge un tag CUE per ogni track a 30 secondi, nella s
 4. Seleziona le righe e premi **Write cues**. Le track che hanno già la stessa cue a 30 s restano invariate, e quelle in cui 30 s non cade nella section 0 vengono saltate.
 
 I numeri di cue seguono lo schema disguise `X`, `X.Y` o `X.Y.Z`. Viene scritto solo il tag CUE a 30 s; section e tag TC non vengono modificati.
+
+## Foglio di progetto
+
+TrackForge può tenere aggiornato un file Excel che descrive tutto il progetto Designer, qualunque sia l'origine delle track (import da file, ReaperConnect, cue automatiche o track create a mano in Designer). Si controlla dalla barra sotto le schede.
+
+1. Il foglio viene salvato nella cartella del plugin TrackForge del progetto (`<cartella progetto>\plugins\TrackForge`). Se la cartella non viene trovata, viene salvato nella cartella del progetto. **Copia il foglio altrove prima di sostituire la cartella del plugin con una nuova versione**, altrimenti viene cancellato insieme ai vecchi file.
+2. **Update / create sheet** lo scrive subito. Il file si chiama `<nome progetto>_trackforge.xlsx` e viene creato se non esiste.
+3. **Auto-update** è attivo di default: il foglio viene creato all'apertura del plugin e riscritto dopo ogni modifica fatta da TrackForge in Designer (import, ReaperConnect, cue automatiche). Viene riscritto solo se i dati sono cambiati. Disattivalo per aggiornarlo solo con il pulsante.
+
+Il file è formattato per la lettura e la stampa, con il logo TrackForge, il nome del progetto e un'intestazione su ogni foglio:
+
+| Foglio | Contenuto |
+| --- | --- |
+| `Overview` | Nome e cartella del progetto, ultimo aggiornamento, versione di Designer e riepilogo: track, tag TC, cue, note, media, media con versione più recente, macchine. |
+| `Tracks` | Una riga per track: nome, tutti i tag TC, cue, note (più valori separati da ` \| `), numero di media, section, durata, percorso Designer. |
+| `Media` | Una riga per ogni media su un layer: track, layer, tipo di layer, file, **versione in timeline**, stato della versione, tempo della key, inizio e fine del layer, layer disattivati, percorso Designer. |
+| `Events` | Una riga per tag TC, cue, nota o altro tag: track, section, tempo dall'inizio della track, tipo, valore. |
+| `Session` | Le macchine della rete d3 (nome, hostname, IP, ruolo, tipo, versione software, stato) e altre proprietà di sessione fornite da Designer. |
+
+La versione in timeline è quella indicata da Designer per il media, oppure il numero `v###` nel nome del file (ad esempio `intro_v003.mov`). Se nel progetto c'è una versione più alta dello stesso file, lo stato indica *Newer version v### available*.
+
+**Modifiche a mano.** TrackForge ricorda cosa ha scritto l'ultima volta. Se il file è stato modificato a mano, non lo sovrascrive: mostra le celle cambiate e chiede se **Overwrite** (sovrascrivere con i dati di Designer) o **Keep my edits** (mantenere le modifiche; l'aggiornamento automatico va in pausa finché non aggiorni di nuovo). Un file con lo stesso nome non scritto da TrackForge viene trattato allo stesso modo. Chiudi il file in Excel prima di un aggiornamento, perché Windows blocca i file aperti.
 
 ## Formato del file
 
@@ -223,6 +254,8 @@ Prima di applicare una scaletta importante, esegui una prova su una copia del pr
 - **Un'operazione non riesce:** leggi il messaggio di stato della riga e verifica che il progetto sia scrivibile e Designer sia ancora connesso.
 - **REAPER non raggiungibile:** verifica che REAPER sia aperto, che la sua web interface usi la porta indicata in TrackForge e che il firewall del computer REAPER consenta le connessioni in entrata dalla macchina Designer. Il dettaglio tra parentesi dopo il messaggio indica l'errore di rete.
 - **I TC delle region sono sfasati:** controlla frame rate e start TC del progetto in ReaperConnect; devono corrispondere alle impostazioni del progetto REAPER.
+- **Il foglio non viene scritto:** leggi il messaggio nella barra del foglio, che riporta l'errore di Designer. Chiudi il file in Excel, che lo blocca, e verifica che la cartella del plugin sia scrivibile.
+- **Il foglio Media o Session è vuoto:** Designer non espone quelle informazioni tramite l'API Python in questa versione; invia il messaggio o uno screenshot allo sviluppatore.
 
 ---
 
