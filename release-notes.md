@@ -1,4 +1,4 @@
-# TrackForge v0.5.1
+# TrackForge v0.5.2
 
 This release adds **setlist management**.
 
@@ -11,6 +11,7 @@ This release adds **setlist management**.
 
 ## Notes
 
+- v0.5.2 also matches a short title to the one track whose name starts with it ("Il comico" for "IL COMICO new intro").
 - v0.5.1 fixes "'SetList' object has no attribute 'addTrack'" on Designer versions without that call, and removes the playback controls.
 - Setlist writing relies on Designer's Python `SetList` API. Test on a copy of the project first.
 - A scanned PDF has no text: export the running order from its original program.

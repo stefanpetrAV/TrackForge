@@ -2,7 +2,7 @@
 
 **TrackForge** is a local plugin for Disguise Designer. It imports CSV or Excel `.xlsx` track lists or REAPER regions, previews the changes, and creates tracks or updates the timecode (TC) tag on existing tracks. It can add one automatic cue per track, build Designer setlists (also from an Excel, CSV or PDF running order) and keeps an Excel spreadsheet of the whole project (tracks, TC tags, cues, notes, media versions, d3 network) up to date.
 
-**Ready-to-install release:** [TrackForge-v0.5.1.zip](./release/TrackForge-v0.5.1.zip)
+**Ready-to-install release:** [TrackForge-v0.5.2.zip](./release/TrackForge-v0.5.2.zip)
 
 ## GitHub release and source
 
@@ -62,7 +62,7 @@ The **Setlist** tab builds the show running order and writes it to Designer as a
 
 1. Choose an existing setlist, or **+ New setlist** and a name. Choose the transport the setlist should be assigned to.
 2. Set the order: drag the rows or use the arrows, add tracks from **Other tracks** (**Add all** adds them in TC order), or read it from a document.
-3. **Order from a document** reads an Excel `.xlsx`, CSV or PDF running order. Timecodes are not needed: each line is matched to a track by its name, ignoring numbering (`1.`, `#02 -`) and durations (`3:45`). Small spelling differences are accepted and marked *Similar name*. Lines that name no track (titles, notes, new songs) are listed apart, and a track can be picked for any of them by hand. **Use this order** puts the result in the running order.
+3. **Order from a document** reads an Excel `.xlsx`, CSV or PDF running order. Timecodes are not needed: each line is matched to a track by its name, ignoring numbering (`1.`, `#02 -`) and durations (`3:45`). A short title that is the start of a single track name is accepted too (*Start of name*: `Il comico` for `IL COMICO new intro`), and small spelling differences are marked *Similar name*. Lines that name no track (titles, notes, new songs) are listed apart, and a track can be picked for any of them by hand. **Use this order** puts the result in the running order.
 4. **Write setlist to Designer** creates or updates the setlist and assigns it to the transport. TrackForge writes the whole track list in the new order. Where a Designer version only lets Python add tracks at the end, it appends new tracks, and when the order changes it builds the setlist again under the same name, points the transports at the new one and moves the old one to the Designer trash. If a Designer version allows neither, the error lists what its SetList offers.
 
 A scanned PDF has no text to read; export the running order from its original program instead. Automatic setlists are shown but cannot be edited.
@@ -148,7 +148,7 @@ Created by Stefano Petroni
 
 **TrackForge** è un plugin locale per Disguise Designer. Importa scalette CSV o Excel `.xlsx` o le region di REAPER, mostra un'anteprima delle modifiche e crea le track oppure aggiorna il tag timecode (TC) delle track esistenti. Può aggiungere una cue automatica per track, creare le setlist di Designer (anche da una scaletta Excel, CSV o PDF) e tiene aggiornato un foglio Excel con tutto il progetto (track, tag TC, cue, note, versioni dei media, rete d3).
 
-**Release pronta per l'installazione:** [TrackForge-v0.5.1.zip](./release/TrackForge-v0.5.1.zip)
+**Release pronta per l'installazione:** [TrackForge-v0.5.2.zip](./release/TrackForge-v0.5.2.zip)
 
 ## Release GitHub e sorgenti
 
@@ -208,7 +208,7 @@ La scheda **Setlist** costruisce la scaletta dello show e la scrive in Designer 
 
 1. Scegli una setlist esistente, oppure **+ New setlist** e un nome. Scegli il transport a cui assegnarla.
 2. Imposta l'ordine: trascina le righe o usa le frecce, aggiungi track da **Other tracks** (**Add all** le aggiunge in ordine di TC), oppure leggilo da un documento.
-3. **Order from a document** legge una scaletta Excel `.xlsx`, CSV o PDF. I timecode non servono: ogni riga viene abbinata a una track dal nome, ignorando numerazione (`1.`, `#02 -`) e durate (`3:45`). Piccole differenze di scrittura sono accettate e segnate *Similar name*. Le righe senza track (titoli, note, brani nuovi) sono elencate a parte e si può scegliere a mano una track per ciascuna. **Use this order** porta il risultato nella scaletta.
+3. **Order from a document** legge una scaletta Excel `.xlsx`, CSV o PDF. I timecode non servono: ogni riga viene abbinata a una track dal nome, ignorando numerazione (`1.`, `#02 -`) e durate (`3:45`). È accettato anche un titolo breve che è l'inizio di un solo nome di track (*Start of name*: `Il comico` per `IL COMICO new intro`), e piccole differenze di scrittura sono segnate *Similar name*. Le righe senza track (titoli, note, brani nuovi) sono elencate a parte e si può scegliere a mano una track per ciascuna. **Use this order** porta il risultato nella scaletta.
 4. **Write setlist to Designer** crea o aggiorna la setlist e la assegna al transport. TrackForge scrive l'intera lista di track nel nuovo ordine. Se una versione di Designer permette a Python solo di aggiungere track in fondo, accoda le nuove e, quando l'ordine cambia, ricostruisce la setlist con lo stesso nome, assegna la nuova ai transport e sposta la vecchia nel cestino di Designer. Se una versione non permette nessuna delle due cose, l'errore elenca cosa offre la sua SetList.
 
 Un PDF scansionato non contiene testo leggibile: esporta la scaletta dal programma originale. Le setlist automatiche sono mostrate ma non si possono modificare.

@@ -107,7 +107,7 @@ export interface MatchedLine {
   text: string
   path: string
   /** How the line was matched, for the report. */
-  how: 'exact' | 'contains' | 'similar' | 'manual'
+  how: 'exact' | 'contains' | 'partial' | 'similar' | 'manual'
 }
 
 export interface OrderMatch {
@@ -194,6 +194,11 @@ function matchCell(key: string, tracks: TrackKey[]): { path: string; how: Matche
     }
   }
   if (best) return { path: best.path, how: 'contains' }
+  // The line is the start of one track name only ("Il comico" for "IL COMICO new intro").
+  if (key.length >= 4) {
+    const starting = tracks.filter(track => track.keys.some(trackKey => trackKey.startsWith(`${key}-`)))
+    if (starting.length === 1) return { path: starting[0].path, how: 'partial' }
+  }
   // Small spelling differences ("Bohemian Rapsody").
   let similar: { path: string; score: number; tie: boolean } | null = null
   for (const track of tracks) {
@@ -222,7 +227,7 @@ export function matchRunningOrder(rows: OrderRow[], tracks: SetlistTrackRef[]): 
     const text = cells.join(' · ')
     let found: { path: string; how: MatchedLine['how']; cell: string } | null = null
     const candidates = cells.length > 1 ? [...cells, cells.join(' ')] : cells
-    const rank = { exact: 0, contains: 1, similar: 2, manual: 3 }
+    const rank = { exact: 0, contains: 1, partial: 2, similar: 3, manual: 4 }
     for (const cell of candidates) {
       for (const key of orderLineKeys(cell)) {
         const match = matchCell(key, keys)

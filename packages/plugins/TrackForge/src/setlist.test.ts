@@ -78,6 +78,20 @@ describe('matchRunningOrder', () => {
     expect(result.matched[0]).toMatchObject({ path: 'objects/track/99-luftballons.apx', how: 'exact' })
   })
 
+  it('matches the start of a single longer track name', () => {
+    const named = [...tracks, { name: 'IL COMICO new intro', path: 'objects/track/il-comico-new-intro.apx' },
+      { name: 'BUON VIAGGIO', path: 'objects/track/buon-viaggio.apx' },
+      { name: 'BUON VIAGGIO adds', path: 'objects/track/buon-viaggio-adds.apx' },
+      { name: 'ROBIN one', path: 'objects/track/robin-one.apx' },
+      { name: 'ROBIN two', path: 'objects/track/robin-two.apx' }]
+    const result = matchRunningOrder(rows('Il Comico', 'Buon viaggio', 'Robin'), named)
+    expect(result.matched.map(line => [line.path, line.how])).toEqual([
+      ['objects/track/il-comico-new-intro.apx', 'partial'],
+      ['objects/track/buon-viaggio.apx', 'exact'],
+    ])
+    expect(result.unmatched.map(line => line.text)).toEqual(['Robin'])
+  })
+
   it('accepts small spelling differences', () => {
     const result = matchRunningOrder(rows('Bohemian Rapsody'), tracks)
     expect(result.matched[0]).toMatchObject({ path: 'objects/track/bohemian-rhapsody.apx', how: 'similar' })

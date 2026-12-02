@@ -248,7 +248,7 @@ function closeDocument() {
   documentError.value = ''
 }
 
-const howLabels = { exact: 'Same name', contains: 'Name in line', similar: 'Similar name', manual: 'Chosen by hand' }
+const howLabels = { exact: 'Same name', contains: 'Name in line', partial: 'Start of name', similar: 'Similar name', manual: 'Chosen by hand' }
 
 watch(() => props.active && props.designerConnected, on => {
   if (on && !loaded.value) void reload()
@@ -499,6 +499,7 @@ details summary { cursor: pointer; font-size: 12px; color: #dedede; }
 .how { display: inline-flex; padding: 1px 8px; border: 1px solid currentColor; border-radius: 999px; font-size: 10px; white-space: nowrap; }
 .how-exact { color: #81d888; }
 .how-contains { color: #79b8f0; }
+.how-partial { color: #79b8f0; }
 .how-similar { color: #e7c46b; }
 .how-manual { color: #c9a0f0; }
 .plan { padding: 8px 12px; border-left: 3px solid #79b8f0; background: #3b4450; font-size: 12px; }
