@@ -45,6 +45,17 @@ The **ReaperConnect** tab reads regions from a REAPER project, on this computer 
 
 TrackForge contacts REAPER through Designer, so the REAPER computer must be reachable from the Designer machine. The password is not saved.
 
+## Auto cues
+
+The **Auto cues** tab adds one CUE tag per track at 30 seconds, inside section 0, so the cue comes before the TC tag at the start of the second section.
+
+1. Choose the numbering: start from **0**, **10** or **100** (with an optional increment, for example 10, 20, 30), or **X.Y.Z**, where X is the track position (1, 2, 3…) and Y and Z are fixed values.
+2. Tracks are numbered in show order: tracks with a TC tag by TC, then tracks without TC by name. Any cue number can be edited in the table.
+3. Every cue number must be unique. A number is flagged as a duplicate when another track already uses it, including CUE tags at other positions; `10`, `10.0` and `010` count as the same cue.
+4. Select the rows and choose **Write cues**. Tracks that already have the same cue at 30 s are left unchanged, and tracks where 30 s is not in section 0 are skipped.
+
+Cue numbers follow the disguise schema `X`, `X.Y` or `X.Y.Z`. Only the CUE tag at 30 s is written; sections and the TC tag are not changed.
+
 ## Input file format
 
 TrackForge looks for a header row within the first 20 rows. It supports comma-, semicolon-, and tab-delimited CSV files. For Excel, it uses the first worksheet containing a usable header row.
@@ -141,6 +152,17 @@ La scheda **ReaperConnect** legge le region di un progetto REAPER, su questo com
 4. Se serve, modifica il nome della track nella tabella, seleziona le righe e premi **Apply changes**. Le track presenti solo in Designer e i conflitti non vengono mai modificati.
 
 TrackForge contatta REAPER tramite Designer, quindi il computer REAPER deve essere raggiungibile dalla macchina Designer. La password non viene salvata.
+
+## Auto cues (cue automatiche)
+
+La scheda **Auto cues** aggiunge un tag CUE per ogni track a 30 secondi, nella section 0, quindi prima del tag TC all'inizio della seconda section.
+
+1. Scegli la numerazione: partenza da **0**, **10** o **100** (con incremento opzionale, ad esempio 10, 20, 30), oppure **X.Y.Z**, dove X è la posizione della track (1, 2, 3…) e Y e Z sono valori fissi.
+2. Le track sono numerate in ordine di show: prima quelle con tag TC, in ordine di TC, poi quelle senza TC in ordine di nome. Ogni numero di cue si può modificare nella tabella.
+3. Ogni numero di cue deve essere unico. Un numero è segnalato come duplicato se un'altra track lo usa già, anche con tag CUE in altre posizioni; `10`, `10.0` e `010` valgono come la stessa cue.
+4. Seleziona le righe e premi **Write cues**. Le track che hanno già la stessa cue a 30 s restano invariate, e quelle in cui 30 s non cade nella section 0 vengono saltate.
+
+I numeri di cue seguono lo schema disguise `X`, `X.Y` o `X.Y.Z`. Viene scritto solo il tag CUE a 30 s; section e tag TC non vengono modificati.
 
 ## Formato del file
 
