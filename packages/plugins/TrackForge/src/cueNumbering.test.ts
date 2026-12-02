@@ -75,6 +75,7 @@ describe('trackStructureIssue', () => {
     expect(trackStructureIssue({ lengthSeconds: 300, secondSectionSeconds: 60 })).toBe('')
     expect(trackStructureIssue({ lengthSeconds: 300, secondSectionSeconds: null })).toBe('')
     expect(trackStructureIssue({ lengthSeconds: 300, secondSectionSeconds: 20 })).not.toBe('')
+    expect(trackStructureIssue({ lengthSeconds: 300, secondSectionSeconds: 30 })).toBe('')
     expect(trackStructureIssue({ lengthSeconds: 20, secondSectionSeconds: null })).not.toBe('')
   })
 })

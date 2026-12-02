@@ -104,7 +104,8 @@ export function orderTracksForCues<T extends Pick<CueTrack, 'name' | 'timecode'>
 
 /** Why a track cannot take a CUE tag at 30 s, or an empty string. */
 export function trackStructureIssue(track: Pick<CueTrack, 'lengthSeconds' | 'secondSectionSeconds'>): string {
-  if (track.secondSectionSeconds !== null && track.secondSectionSeconds <= CUE_SECONDS) {
+  // A section break exactly at 30 s is fine: Designer may add one when the cue is written.
+  if (track.secondSectionSeconds !== null && track.secondSectionSeconds < CUE_SECONDS - 0.001) {
     return 'Section 1 starts before 30 s, so 30 s is not in section 0.'
   }
   if (track.lengthSeconds !== null && track.lengthSeconds <= CUE_SECONDS) {

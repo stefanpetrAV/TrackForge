@@ -8,6 +8,36 @@ def _json_result(value):
     return json.dumps(value)
 
 
+_CUE_SECONDS = 30.0
+_TC_SECONDS = 60.0
+_BEAT_TOLERANCE = 0.0001
+
+
+def _tc_section_beat(track):
+    """Beat of the section that holds the TC tag, or None.
+
+    TrackForge puts the TC tag on the section that starts at 60 s. Writing a CUE
+    tag at 30 s may add a section break there, so the TC section is not always
+    section 1: look for the 60 s section first, then the first later section
+    that is not the 30 s cue position.
+    """
+    count = int(track.nSections())
+    if count < 2:
+        return None
+    minute = float(track.timeToBeat(_TC_SECONDS))
+    cue_beat = float(track.timeToBeat(_CUE_SECONDS))
+    first_other = None
+    for index in range(1, count):
+        beat = float(track.sectionToBeat(index))
+        if abs(beat - minute) <= _BEAT_TOLERANCE:
+            return beat
+        if first_other is None and abs(beat - cue_beat) > _BEAT_TOLERANCE:
+            first_other = beat
+    if first_other is not None:
+        return first_other
+    return float(track.sectionToBeat(1))
+
+
 def _active_tracks():
     import d3
 
@@ -21,7 +51,7 @@ def _active_tracks():
             second_section_beat = None
             timecode = ""
             if section_count > 1:
-                second_section_beat = float(track.sectionToBeat(1))
+                second_section_beat = _tc_section_beat(track)
                 cue = track.cueAtBeat(second_section_beat)
                 tags = cue.getTags()
                 for tag_index in range(len(tags)):
@@ -39,9 +69,6 @@ def _active_tracks():
             entry.update(_cue_info(track))
             result.append(entry)
     return result
-
-
-_CUE_SECONDS = 30.0
 
 
 def _cue_tag_type():
@@ -80,6 +107,7 @@ def _cue_info(track):
     except:
         pass
     try:
+        # First section break after the start: the cue at 30 s must not come after it.
         if int(track.nSections()) > 1:
             info["secondSectionSeconds"] = float(track.beatToTime(track.sectionToBeat(1)))
     except:
@@ -198,9 +226,9 @@ def syncTrack(request_json):
                     "ok": False,
                     "error": "Designer did not create the required sections.",
                 })
-            second_section_beat = float(track.sectionToBeat(1))
+            second_section_beat = _tc_section_beat(track)
         else:
-            second_section_beat = float(track.sectionToBeat(1))
+            second_section_beat = _tc_section_beat(track)
 
         if not timecode:
             if created or structure_changed:
@@ -213,7 +241,7 @@ def syncTrack(request_json):
                     })
 
             section_count = int(track.nSections())
-            if section_count < 2 or abs(float(track.sectionToBeat(1)) - float(second_section_beat)) > 0.0001:
+            if section_count < 2 or abs(float(_tc_section_beat(track)) - float(second_section_beat)) > 0.0001:
                 return _json_result({
                     "ok": False,
                     "error": "The second section was not saved correctly.",
@@ -250,7 +278,7 @@ def syncTrack(request_json):
                 })
 
         section_count = int(track.nSections())
-        if section_count < 2 or abs(float(track.sectionToBeat(1)) - float(second_section_beat)) > 0.0001:
+        if section_count < 2 or abs(float(_tc_section_beat(track)) - float(second_section_beat)) > 0.0001:
             return _json_result({
                 "ok": False,
                 "error": "The second section was not saved correctly.",
@@ -313,13 +341,13 @@ def setCueTag(request_json):
         if float(track.lengthInBeats) <= cue_beat:
             return _json_result({"ok": False, "error": "Track is shorter than 30 s."})
         section_count = int(track.nSections())
-        if section_count > 1 and float(track.sectionToBeat(1)) <= cue_beat:
+        if section_count > 1 and float(track.sectionToBeat(1)) < cue_beat - _BEAT_TOLERANCE:
             return _json_result({
                 "ok": False,
                 "error": "Section 1 starts before 30 s, so 30 s is not in section 0.",
             })
 
-        second_section_beat = float(track.sectionToBeat(1)) if section_count > 1 else None
+        second_section_beat = _tc_section_beat(track)
         timecode_before = []
         if second_section_beat is not None:
             timecode_before = _tags_of_type(track.cueAtBeat(second_section_beat), d3.Tag.TC)
@@ -338,8 +366,9 @@ def setCueTag(request_json):
         if _tags_of_type(track.cueAtBeat(cue_beat), cue_type) != [number]:
             return _json_result({"ok": False, "error": "Designer did not confirm the CUE tag at 30 s."})
         if second_section_beat is not None:
-            if int(track.nSections()) < 2 or abs(float(track.sectionToBeat(1)) - second_section_beat) > 0.0001:
-                return _json_result({"ok": False, "error": "The second section changed while writing the cue."})
+            after_beat = _tc_section_beat(track)
+            if after_beat is None or abs(float(after_beat) - second_section_beat) > _BEAT_TOLERANCE:
+                return _json_result({"ok": False, "error": "The TC section changed while writing the cue."})
             if _tags_of_type(track.cueAtBeat(second_section_beat), d3.Tag.TC) != timecode_before:
                 return _json_result({"ok": False, "error": "The TC tag changed while writing the cue."})
     except:

@@ -49,9 +49,11 @@ const results = reactive<Record<string, { ok: boolean; message: string }>>({})
 const applying = ref(false)
 const errorText = ref('')
 
-// A new numbering style replaces the numbers typed by hand.
+// A new numbering style replaces the numbers typed by hand and the last results,
+// so tracks written before can be renumbered.
 watch(() => [settings.style, settings.step, settings.y, settings.z], () => {
   for (const key of Object.keys(overrides)) delete overrides[key]
+  for (const key of Object.keys(results)) delete results[key]
 })
 
 type RowStatus = 'create' | 'update' | 'unchanged' | 'invalid' | 'blocked' | 'conflict'
