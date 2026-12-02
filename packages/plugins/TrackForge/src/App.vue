@@ -17,6 +17,9 @@ import { fetchProjectFromDesigner, type PluginFolder, type ProjectInfo, type Spr
 import type { SheetData } from './projectSheet'
 import { PLUGIN_VERSION } from './version'
 import AutoCues from './AutoCues.vue'
+import SetlistManager from './SetlistManager.vue'
+import { trackforge_setlist } from './trackforge_setlist.py'
+import type { SetlistApi, SetlistState } from './setlist'
 import type { AutoCuesApi, CueTagResult } from './cueNumbering'
 import { fetchReaperDirect } from './reaperRegions'
 import type {
@@ -75,9 +78,15 @@ const {
   findPluginFolder,
   registration: sheetRegistration,
 } = trackforge_sheet(endpoint.value)
+const {
+  getSetlistState,
+  writeSetlist,
+  assignSetlist,
+  registration: setlistRegistration,
+} = trackforge_setlist(endpoint.value)
 const sheetSync = ref<InstanceType<typeof SpreadsheetSync> | null>(null)
 
-const activeTab = ref<'import' | 'reaper' | 'cues'>('import')
+const activeTab = ref<'import' | 'reaper' | 'cues' | 'setlist'>('import')
 const reaperState = ref<ReaperConnectionState>('idle')
 const reaperAttention = ref(0)
 const reaperLabels: Record<ReaperConnectionState, string> = {
@@ -132,9 +141,11 @@ function describeDesignerError(error: unknown, context: string): Error {
 }
 
 /** Waits for a TrackForge Python module to be registered in Designer. */
-async function pythonReady(module: 'trackforge' | 'trackforge_sheet' = 'trackforge') {
+type PythonModule = 'trackforge' | 'trackforge_sheet' | 'trackforge_setlist'
+
+async function pythonReady(module: PythonModule = 'trackforge') {
   try {
-    await (module === 'trackforge' ? registration : sheetRegistration)
+    await ({ trackforge: registration, trackforge_sheet: sheetRegistration, trackforge_setlist: setlistRegistration })[module]
   } catch (error) {
     throw describeDesignerError(error, `Designer could not load the ${module} Python module`)
   }
@@ -144,7 +155,7 @@ async function pythonReady(module: 'trackforge' | 'trackforge_sheet' = 'trackfor
 async function callPython<T>(
   name: string,
   call: () => Promise<{ returnValue?: string }>,
-  module: 'trackforge' | 'trackforge_sheet' = 'trackforge',
+  module: PythonModule = 'trackforge',
 ): Promise<T> {
   await pythonReady(module)
   try {
@@ -400,7 +411,15 @@ const spreadsheetApi: SpreadsheetApi = {
     const result = await callPython<{ ok: boolean; error?: string } & Partial<SheetData>>(
       'getProjectSheetData', () => getProjectSheetData(), 'trackforge_sheet')
     if (!result.ok || !result.tracks) throw new Error(result.error || 'Could not read the project from Designer.')
-    return { tracks: result.tracks, projectMedia: result.projectMedia ?? [], session: result.session }
+    // Setlists come from their own module; the sheet is still written without them.
+    let setlists: SheetData['setlists']
+    try {
+      const state = await setlistApi.getState()
+      if (state.ok) setlists = { setlists: state.setlists ?? [], transports: state.transports ?? [] }
+    } catch {
+      setlists = undefined
+    }
+    return { tracks: result.tracks, projectMedia: result.projectMedia ?? [], session: result.session, setlists }
   },
   async writeSheet(request) {
     return callPython('writeSheetFile', () => writeSheetFile(JSON.stringify(request)), 'trackforge_sheet')
@@ -409,6 +428,19 @@ const spreadsheetApi: SpreadsheetApi = {
     return callPython<PluginFolder>(
       'findPluginFolder', () => findPluginFolder(JSON.stringify({ projectFolder })), 'trackforge_sheet')
   },
+}
+
+const setlistApi: SetlistApi = {
+  async getState() {
+    return callPython<SetlistState>('getSetlistState', () => getSetlistState(), 'trackforge_setlist')
+  },
+  async write(request) {
+    return callPython('writeSetlist', () => writeSetlist(JSON.stringify(request)), 'trackforge_setlist')
+  },
+  async assign(request) {
+    return callPython('assignSetlist', () => assignSetlist(JSON.stringify(request)), 'trackforge_setlist')
+  },
+  refreshTracks: refreshExistingTracks,
 }
 
 const autoCuesApi: AutoCuesApi = {
@@ -457,6 +489,7 @@ onMounted(async () => {
         <span v-if="reaperAttention" class="tab-badge">{{ reaperAttention }}</span>
       </button>
       <button class="tab" :class="{ active: activeTab === 'cues' }" @click="activeTab = 'cues'">Auto cues</button>
+      <button class="tab" :class="{ active: activeTab === 'setlist' }" @click="activeTab = 'setlist'">Setlist</button>
     </nav>
 
     <SpreadsheetSync ref="sheetSync" class="sheet-sync" :designer-connected="connected" :designer-endpoint="endpoint" :plugin-version="PLUGIN_VERSION" :api="spreadsheetApi" />
@@ -475,6 +508,15 @@ onMounted(async () => {
         :designer-connected="connected"
         :tracks="existingTracks"
         :api="autoCuesApi"
+      />
+    </main>
+
+    <main v-show="activeTab === 'setlist'">
+      <SetlistManager
+        :designer-connected="connected"
+        :tracks="existingTracks"
+        :api="setlistApi"
+        :active="activeTab === 'setlist'"
       />
     </main>
 
