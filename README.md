@@ -56,6 +56,23 @@ The **Auto cues** tab adds one CUE tag per track at 30 seconds, inside section 0
 
 Cue numbers follow the disguise schema `X`, `X.Y` or `X.Y.Z`. Only the CUE tag at 30 s is written; sections and the TC tag are not changed.
 
+## Project spreadsheet
+
+TrackForge can keep an Excel file describing the whole Designer project, whatever the source of the tracks (file import, ReaperConnect, automatic cues, or tracks made by hand in Designer). The bar under the tabs controls it.
+
+1. Choose the **Folder**. It defaults to the project folder; **Use project folder** restores that default. The setting is remembered per project.
+2. **Update / create sheet** writes it immediately. The file is named `<project name>_trackforge.xlsx` and is created if it does not exist.
+3. **Auto-update** is on by default: the sheet is created when the plugin opens and rewritten after every change TrackForge makes in Designer (file import, ReaperConnect, automatic cues), so it exists whatever the import source. A rewrite only happens when the data changed. Turn it off to update only with the button.
+
+The file has two worksheets:
+
+| Worksheet | Content |
+| --- | --- |
+| `Tracks` | One row per track: name, all TC tags, cues, notes (several values separated by ` \| `), number of sections, length, Designer path. |
+| `Events` | One row per TC tag, cue, note or other tag: track, section, time from the start of the track, type, value. |
+
+**Manual edits.** TrackForge remembers what it last wrote. If the file was changed by hand since then, it does not overwrite it: it lists the changed cells and asks whether to **Overwrite** with the current Designer data or **Keep my edits** (automatic updates then pause until you update the sheet again). A file with the same name that TrackForge did not write is treated the same way. Close the file in Excel before an update, because Windows locks open files.
+
 ## Input file format
 
 TrackForge looks for a header row within the first 20 rows. It supports comma-, semicolon-, and tab-delimited CSV files. For Excel, it uses the first worksheet containing a usable header row.
