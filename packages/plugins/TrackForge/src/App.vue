@@ -13,7 +13,7 @@ import { trackforge } from './trackforge.py'
 import { trackforge_sheet } from './trackforge_sheet.py'
 import ReaperConnect from './ReaperConnect.vue'
 import SpreadsheetSync from './SpreadsheetSync.vue'
-import { fetchProjectFromDesigner, type FolderChoice, type ProjectInfo, type SpreadsheetApi } from './spreadsheetApi'
+import { fetchProjectFromDesigner, type PluginFolder, type ProjectInfo, type SpreadsheetApi } from './spreadsheetApi'
 import type { SheetData } from './projectSheet'
 import { PLUGIN_VERSION } from './version'
 import AutoCues from './AutoCues.vue'
@@ -72,7 +72,7 @@ const {
   getProjectInfo,
   getProjectSheetData,
   writeSheetFile,
-  chooseFolder,
+  findPluginFolder,
   registration: sheetRegistration,
 } = trackforge_sheet(endpoint.value)
 const sheetSync = ref<InstanceType<typeof SpreadsheetSync> | null>(null)
@@ -382,7 +382,7 @@ const spreadsheetApi: SpreadsheetApi = {
     try {
       const result = await callPython<ProjectInfo & { ok: boolean }>('getProjectInfo', () => getProjectInfo(), 'trackforge_sheet')
       if (result.ok) {
-        fromPython = { name: result.name ?? '', folder: result.folder ?? '', defaultFolder: result.defaultFolder ?? '' }
+        fromPython = { name: result.name ?? '', folder: result.folder ?? '' }
       }
     } catch (error) {
       pythonError = error instanceof Error ? error : new Error(String(error))
@@ -390,7 +390,6 @@ const spreadsheetApi: SpreadsheetApi = {
     const info = {
       name: fromRest?.name || fromPython.name,
       folder: fromRest?.folder || fromPython.folder,
-      defaultFolder: fromPython.defaultFolder || 'D:\\',
     }
     // Without the project name the sheet cannot be named; otherwise the
     // error shows up again on the first write.
@@ -406,8 +405,9 @@ const spreadsheetApi: SpreadsheetApi = {
   async writeSheet(request) {
     return callPython('writeSheetFile', () => writeSheetFile(JSON.stringify(request)), 'trackforge_sheet')
   },
-  async chooseFolder(initial) {
-    return callPython<FolderChoice>('chooseFolder', () => chooseFolder(JSON.stringify({ initial })), 'trackforge_sheet')
+  async findPluginFolder(projectFolder) {
+    return callPython<PluginFolder>(
+      'findPluginFolder', () => findPluginFolder(JSON.stringify({ projectFolder })), 'trackforge_sheet')
   },
 }
 

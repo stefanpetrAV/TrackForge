@@ -24,9 +24,6 @@ const props = defineProps<{
 }>()
 
 interface StoredState {
-  folder: string
-  /** True once the user typed or picked a folder; until then the default applies. */
-  folderChosen: boolean
   auto: boolean
   /** Fingerprint and content of the last file TrackForge wrote, per file path. */
   written: Record<string, { fingerprint: string; snapshot: SheetSnapshot }>
@@ -36,9 +33,10 @@ const storagePrefix = 'trackforge.sheet.'
 const projectName = ref('')
 const projectFolder = ref('')
 const loadingProject = ref(true)
-const settings = reactive<StoredState>({ folder: '', folderChosen: false, auto: false, written: {} })
-const defaultFolder = ref('')
-const choosing = ref(false)
+const settings = reactive<StoredState>({ auto: false, written: {} })
+/** The TrackForge plugin folder; the sheet is always written there. */
+const folder = ref('')
+const folderFallback = ref(false)
 const busy = ref(false)
 const statusText = ref('')
 const errorText = ref('')
@@ -49,7 +47,7 @@ let rerun = false
 
 const fileName = computed(() => sheetFileName(projectName.value))
 const storageKey = computed(() => storagePrefix + (projectName.value || 'default'))
-const canSync = computed(() => props.designerConnected && !loadingProject.value && Boolean(settings.folder.trim()))
+const canSync = computed(() => props.designerConnected && !loadingProject.value && Boolean(folder.value))
 
 function loadSettings() {
   let saved: Partial<StoredState> = {}
@@ -58,10 +56,6 @@ function loadSettings() {
   } catch {
     saved = {}
   }
-  // The default folder (D:\ when the drive exists, else the project folder)
-  // applies until the user chooses one.
-  settings.folderChosen = Boolean(saved.folderChosen && saved.folder)
-  settings.folder = settings.folderChosen ? saved.folder! : (defaultFolder.value || projectFolder.value)
   // On by default, so the sheet is created and kept updated without a first
   // click, whatever the import source.
   settings.auto = saved.auto === undefined ? true : Boolean(saved.auto)
@@ -70,17 +64,17 @@ function loadSettings() {
 
 function saveSettings() {
   try {
-    localStorage.setItem(storageKey.value, JSON.stringify(settings))
+    localStorage.setItem(storageKey.value, JSON.stringify({ auto: settings.auto, written: settings.written }))
   } catch {
     // Without storage the sheet still works; manual edits are then always
     // reported because the last written content is unknown.
   }
 }
 
-watch(() => [settings.folder, settings.folderChosen, settings.auto], saveSettings)
+watch(() => settings.auto, saveSettings)
 
 function targetKey(): string {
-  return `${settings.folder.trim().replace(/[\\/]+$/, '')}|${fileName.value}`.toLowerCase()
+  return `${folder.value.replace(/[\\/]+$/, '')}|${fileName.value}`.toLowerCase()
 }
 
 function time(): string {
@@ -93,7 +87,10 @@ async function loadProject() {
     const info = await props.api.getProjectInfo()
     projectName.value = info.name
     projectFolder.value = info.folder
-    defaultFolder.value = info.defaultFolder ?? ''
+    const plugin = await props.api.findPluginFolder(info.folder)
+    if (!plugin.ok || !plugin.folder) throw new Error(plugin.error || 'Could not find the TrackForge plugin folder.')
+    folder.value = plugin.folder
+    folderFallback.value = Boolean(plugin.fallback)
   } catch (error) {
     errorText.value = error instanceof Error ? error.message : String(error)
   } finally {
@@ -104,38 +101,10 @@ async function loadProject() {
   scheduleSync()
 }
 
-function useProjectFolder() {
-  settings.folder = projectFolder.value
-  settings.folderChosen = true
-}
-
-function folderTyped() {
-  settings.folderChosen = true
-}
-
-async function browseFolder() {
-  if (choosing.value || busy.value) return
-  choosing.value = true
-  errorText.value = ''
-  try {
-    const result = await props.api.chooseFolder(settings.folder.trim())
-    if (!result.ok) throw new Error(result.error || 'Could not open the folder dialog.')
-    if (!result.cancelled && result.folder) {
-      settings.folder = result.folder
-      settings.folderChosen = true
-      scheduleSync()
-    }
-  } catch (error) {
-    errorText.value = error instanceof Error ? error.message : String(error)
-  } finally {
-    choosing.value = false
-  }
-}
-
 async function write(models: SheetModel[], force: boolean): Promise<SheetWriteResult> {
   const key = targetKey()
   return props.api.writeSheet({
-    folder: settings.folder.trim(),
+    folder: folder.value,
     filename: fileName.value,
     data: bytesToBase64(await writeStyledWorkbook(models)),
     expected: settings.written[key]?.fingerprint ?? '',
@@ -256,35 +225,12 @@ defineExpose({
         <strong>Project spreadsheet</strong>
         <small>{{ loadingProject ? 'Reading project…' : fileName }}</small>
       </div>
-      <label class="sheet-folder">
-        <span>Folder</span>
-        <input
-          v-model="settings.folder"
-          class="edit-field"
-          placeholder="D:\path\to\folder"
-          spellcheck="false"
-          :disabled="busy || choosing"
-          @input="folderTyped"
-        >
-      </label>
-      <button
-        class="secondary"
-        :disabled="!designerConnected || busy || choosing"
-        title="Opens a Windows folder dialog on the Designer computer; Designer waits until it is closed"
-        @click="browseFolder"
-      >
-        {{ choosing ? 'Choosing…' : 'Browse…' }}
-      </button>
-      <button
-        v-if="projectFolder && settings.folder !== projectFolder"
-        class="text-button sheet-link"
-        :disabled="busy"
-        @click="useProjectFolder"
-      >
-        Use project folder
-      </button>
+      <div class="sheet-folder" :title="folder">
+        <span>Saved in</span>
+        <code>{{ folder || '…' }}</code>
+      </div>
       <label class="sheet-auto" title="Rewrite the sheet after every change made with TrackForge">
-        <input v-model="settings.auto" type="checkbox" :disabled="busy || !settings.folder.trim()">
+        <input v-model="settings.auto" type="checkbox" :disabled="busy || !folder">
         Auto-update
       </label>
       <button class="primary" :disabled="!canSync || busy" @click="sync('manual')">
@@ -292,6 +238,9 @@ defineExpose({
       </button>
     </div>
     <p v-if="statusText && !conflict" class="sheet-status" :title="lastPath">{{ statusText }}<template v-if="lastPath"> · {{ lastPath }}</template></p>
+    <p v-if="folderFallback" class="sheet-status">
+      The TrackForge folder was not found under the project's plugins folder, so the sheet is saved in the project folder.
+    </p>
     <p v-if="errorText" class="sheet-status failure">{{ errorText }}</p>
 
     <div v-if="conflict" class="sheet-conflict">
@@ -335,7 +284,7 @@ defineExpose({
 .sheet-title strong { font-size: 13px; }
 .sheet-title small { color: var(--designer-muted); font-size: 11px; }
 .sheet-folder { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 240px; color: #dedede; font-size: 11px; font-weight: 600; }
-.sheet-folder input { flex: 1; font-family: Consolas, monospace; }
+.sheet-folder code { flex: 1; overflow: hidden; color: #eeeeee; font-family: Consolas, monospace; font-size: 11px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
 .sheet-link { margin-left: 0; font-size: 11px; }
 .sheet-auto { display: inline-flex; align-items: center; gap: 6px; color: #dedede; font-size: 11px; }
 .sheet-auto input { accent-color: var(--designer-green-hover); }

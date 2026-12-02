@@ -3,14 +3,13 @@ import type { SheetData } from './projectSheet'
 export interface ProjectInfo {
   name: string
   folder: string
-  /** Suggested sheet folder: D:\ when that drive exists, else the project folder. */
-  defaultFolder?: string
 }
 
-export interface FolderChoice {
+export interface PluginFolder {
   ok: boolean
-  cancelled?: boolean
   folder?: string
+  /** True when the plugin folder was not found and the project folder is used. */
+  fallback?: boolean
   error?: string
 }
 
@@ -43,8 +42,8 @@ export interface SpreadsheetApi {
   getProjectInfo: () => Promise<ProjectInfo>
   getSheetData: () => Promise<SheetData>
   writeSheet: (request: SheetWriteRequest) => Promise<SheetWriteResult>
-  /** Opens the Windows folder dialog on the Designer computer. */
-  chooseFolder: (initial: string) => Promise<FolderChoice>
+  /** The TrackForge plugin folder inside the project, where the sheet is written. */
+  findPluginFolder: (projectFolder: string) => Promise<PluginFolder>
 }
 
 /** Splits a Designer project path ("…\Show\Show.d3" or a folder) into name and folder. */

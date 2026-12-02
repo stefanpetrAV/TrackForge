@@ -2,7 +2,7 @@ __all__ = [
     "getProjectInfo",
     "getProjectSheetData",
     "writeSheetFile",
-    "chooseFolder",
+    "findPluginFolder",
 ]
 
 # Project spreadsheet support, kept apart from trackforge.py so that a
@@ -145,7 +145,6 @@ def getProjectInfo():
         name = _split_path(folder)[1]
     return _json_result({
         "ok": True, "name": name, "folder": folder, "cwd": cwd,
-        "defaultFolder": _default_sheet_folder(folder),
     })
 
 
@@ -859,89 +858,45 @@ def writeSheetFile(request_json):
     })
 
 
-_DEFAULT_SHEET_FOLDER = u"D:\\"
-
-# PowerShell script for the Windows folder dialog. The selected path is
-# returned as Base64 UTF-8 so non-ASCII folder names survive the console code
-# page; "CANCEL" means the user closed the dialog.
-_FOLDER_DIALOG_SCRIPT = u"""
-Add-Type -AssemblyName System.Windows.Forms
-[System.Windows.Forms.Application]::EnableVisualStyles()
-$owner = New-Object System.Windows.Forms.Form
-$owner.TopMost = $true
-$owner.ShowInTaskbar = $false
-$owner.StartPosition = 'CenterScreen'
-$owner.Size = New-Object System.Drawing.Size(1, 1)
-$owner.Opacity = 0
-$owner.Show()
-$owner.Activate()
-$dialog = New-Object System.Windows.Forms.FolderBrowserDialog
-$dialog.Description = 'TrackForge - folder for the project spreadsheet'
-$dialog.ShowNewFolderButton = $true
-$dialog.SelectedPath = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('%s'))
-if ($dialog.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) {
-  'PATH:' + [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($dialog.SelectedPath))
-} else {
-  'CANCEL'
-}
-$owner.Close()
-"""
+def _list_dir(path):
+    module = _os_module()
+    if module is None:
+        return []
+    try:
+        return [unicode(name) for name in module.listdir(path)]
+    except:
+        return []
 
 
-def _default_sheet_folder(project_folder):
-    if _is_dir(_DEFAULT_SHEET_FOLDER):
-        return _DEFAULT_SHEET_FOLDER
-    return project_folder
+def findPluginFolder(request_json):
+    """The TrackForge plugin folder inside the project, where the sheet goes.
 
-
-def chooseFolder(request_json):
-    """Open the Windows folder dialog on the Designer machine.
-
-    The plugin page cannot learn a folder's path from the browser, so the
-    dialog runs in PowerShell, started through nt.popen because Designer's
-    Python has no subprocess. Designer waits while the dialog is open.
+    Normally <project>\\plugins\\TrackForge; otherwise the folder under plugins
+    whose d3plugin.json names TrackForge. Falls back to the project folder.
     """
-    import binascii
-
     try:
         request = json.loads(request_json)
-        initial = unicode(request.get("initial", "") or "")
+        project = unicode(request.get("projectFolder", "") or "").strip().rstrip(u"\\/")
     except:
-        initial = u""
-    if not initial or not _is_dir(initial):
-        initial = _DEFAULT_SHEET_FOLDER if _is_dir(_DEFAULT_SHEET_FOLDER) else u""
+        project = u""
+    if not project:
+        info = json.loads(getProjectInfo())
+        project = unicode(info.get("folder", "") or "")
+    if not project or not _is_dir(project):
+        return _json_result({"ok": False, "error": "Designer did not report the project folder."})
 
-    module = _os_module()
-    if module is None or not hasattr(module, "popen"):
-        return _json_result({"ok": False, "error": "Designer cannot open the folder dialog on this system."})
-
-    initial_b64 = binascii.b2a_base64(initial.encode("utf-8")).strip().decode("ascii")
-    script = _FOLDER_DIALOG_SCRIPT % initial_b64
-    encoded = binascii.b2a_base64(script.encode("utf-16-le")).replace(b"\n", b"").decode("ascii")
-    command = "powershell.exe -NoProfile -NonInteractive -STA -WindowStyle Hidden -ExecutionPolicy Bypass -EncodedCommand %s" % encoded
-    try:
-        pipe = module.popen(command, "r")
+    plugins = _join(project, u"plugins")
+    preferred = _join(plugins, u"TrackForge")
+    if _is_dir(preferred):
+        return _json_result({"ok": True, "folder": preferred, "fallback": False})
+    for name in _list_dir(plugins):
+        folder = _join(plugins, name)
+        manifest = _read_bytes(_join(folder, u"d3plugin.json"))
+        if not manifest:
+            continue
         try:
-            output = pipe.read()
-        finally:
-            pipe.close()
-    except BaseException as error:
-        return _json_result({
-            "ok": False,
-            "error": "Could not open the folder dialog.",
-            "detail": u"%s: %s" % (type(error).__name__, error),
-        })
-
-    if isinstance(output, bytes):
-        output = output.decode("ascii", "ignore")
-    for line in output.splitlines():
-        line = line.strip()
-        if line == "CANCEL":
-            return _json_result({"ok": True, "cancelled": True})
-        if line.startswith("PATH:"):
-            try:
-                folder = binascii.a2b_base64(line[5:].encode("ascii")).decode("utf-8")
-            except:
-                break
-            return _json_result({"ok": True, "cancelled": False, "folder": folder})
-    return _json_result({"ok": False, "error": "The folder dialog did not return a folder."})
+            if json.loads(manifest.decode("utf-8")).get("name") == "TrackForge":
+                return _json_result({"ok": True, "folder": folder, "fallback": False})
+        except:
+            pass
+    return _json_result({"ok": True, "folder": project, "fallback": True})
