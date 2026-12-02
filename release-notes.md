@@ -1,4 +1,4 @@
-# TrackForge v0.5.2
+# TrackForge v0.5.3
 
 This release adds **setlist management**.
 
@@ -11,6 +11,7 @@ This release adds **setlist management**.
 
 ## Notes
 
+- v0.5.3 creates new setlists as Designer `UserSetList`, the editable kind, and writes the track list in one go (fixes "no way to add tracks to a setlist").
 - v0.5.2 also matches a short title to the one track whose name starts with it ("Il comico" for "IL COMICO new intro").
 - v0.5.1 fixes "'SetList' object has no attribute 'addTrack'" on Designer versions without that call, and removes the playback controls.
 - Setlist writing relies on Designer's Python `SetList` API. Test on a copy of the project first.

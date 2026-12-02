@@ -7,10 +7,11 @@ __all__ = [
 # Setlist support, kept apart from the other modules so that a problem here
 # cannot stop the import, ReaperConnect, cue and spreadsheet tools.
 #
-# Designer's Python API (d3.SetList) can list the tracks of a setlist and add
-# a track at the end, but it has no call to remove or move a track. When the
-# order changes, TrackForge builds a new setlist in the right order, points
-# the transports at it and moves the old one to Designer's trash.
+# Setlists made by hand in Designer are d3.UserSetList, whose `tracks` list
+# can be set as a whole: that is how TrackForge writes them. d3.SetList is the
+# base class shared with automatic setlists. On versions where the list cannot
+# be set, TrackForge falls back to adding tracks one by one and, when the order
+# changes, builds a new setlist and moves the old one to Designer's trash.
 
 import json
 import re
@@ -84,6 +85,13 @@ def _setlist_class():
     import d3
 
     return getattr(d3, "SetList", None)
+
+
+def _user_setlist_class():
+    """Class for new setlists: UserSetList, the editable kind, where it exists."""
+    import d3
+
+    return getattr(d3, "UserSetList", None) or getattr(d3, "SetList", None)
 
 
 def _all_setlists():
@@ -241,11 +249,17 @@ def getSetlistState():
     })
 
 
+_last_assign_error = [u""]
+
+
 def _try_assign(setlist, tracks, expected):
     """Sets the whole track list at once; True when Designer took it as given."""
     for value in (list(tracks), tuple(tracks)):
         try:
             setlist.tracks = value
+        except BaseException as error:
+            _last_assign_error[0] = _error_text(error)
+            continue
         except:
             continue
         if _track_paths(setlist) == expected:
@@ -287,7 +301,15 @@ def _api_hint(setlist):
                 names.append(name)
     except:
         pass
-    return u", ".join(names) or u"none"
+    kind = u"SetList"
+    try:
+        kind = unicode(type(setlist).__name__)
+    except:
+        pass
+    text = u"%s offers: %s" % (kind, u", ".join(names) or u"none")
+    if _last_assign_error[0]:
+        text += u"; setting tracks failed with %s" % _last_assign_error[0]
+    return text
 
 
 def _write_tracks(setlist, tracks, expected, current):
@@ -334,7 +356,7 @@ def _save(resource):
 
 
 def _create_setlist(path):
-    cls = _setlist_class()
+    cls = _user_setlist_class()
     setlist = resourceManager.loadOrCreate(path, cls)
     if setlist is None:
         return None
@@ -430,7 +452,7 @@ def writeSetlist(request_json):
                         pass
                 return _json_result({
                     "ok": False,
-                    "error": u"This Designer version gives no way to add tracks to a setlist from Python. SetList offers: %s." % _api_hint(setlist),
+                    "error": u"This Designer version gives no way to add tracks to a setlist from Python (%s)." % _api_hint(setlist),
                     "path": _path_of(setlist),
                 })
         if action == "unchanged" and current != track_paths:
@@ -458,10 +480,10 @@ def writeSetlist(request_json):
             setlist = _create_setlist(new_path)
             if setlist is None:
                 return _json_result({"ok": False, "error": "Designer could not create the new setlist."})
-            if not _try_append(setlist, tracks, track_paths):
+            if not (_try_assign(setlist, tracks, track_paths) or _try_append(setlist, tracks, track_paths)):
                 return _json_result({
                     "ok": False,
-                    "error": u"This Designer version gives no way to add tracks to a setlist from Python. SetList offers: %s." % _api_hint(setlist),
+                    "error": u"This Designer version gives no way to add tracks to a setlist from Python (%s)." % _api_hint(setlist),
                 })
             _save(setlist)
             step = "moving the transports to the new setlist"

@@ -2,7 +2,7 @@
 
 **TrackForge** is a local plugin for Disguise Designer. It imports CSV or Excel `.xlsx` track lists or REAPER regions, previews the changes, and creates tracks or updates the timecode (TC) tag on existing tracks. It can add one automatic cue per track, build Designer setlists (also from an Excel, CSV or PDF running order) and keeps an Excel spreadsheet of the whole project (tracks, TC tags, cues, notes, media versions, d3 network) up to date.
 
-**Ready-to-install release:** [TrackForge-v0.5.2.zip](./release/TrackForge-v0.5.2.zip)
+**Ready-to-install release:** [TrackForge-v0.5.3.zip](./release/TrackForge-v0.5.3.zip)
 
 ## GitHub release and source
 
@@ -148,7 +148,7 @@ Created by Stefano Petroni
 
 **TrackForge** è un plugin locale per Disguise Designer. Importa scalette CSV o Excel `.xlsx` o le region di REAPER, mostra un'anteprima delle modifiche e crea le track oppure aggiorna il tag timecode (TC) delle track esistenti. Può aggiungere una cue automatica per track, creare le setlist di Designer (anche da una scaletta Excel, CSV o PDF) e tiene aggiornato un foglio Excel con tutto il progetto (track, tag TC, cue, note, versioni dei media, rete d3).
 
-**Release pronta per l'installazione:** [TrackForge-v0.5.2.zip](./release/TrackForge-v0.5.2.zip)
+**Release pronta per l'installazione:** [TrackForge-v0.5.3.zip](./release/TrackForge-v0.5.3.zip)
 
 ## Release GitHub e sorgenti
 
