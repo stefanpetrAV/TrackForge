@@ -32,17 +32,17 @@ def _os_module():
     try:
         import os
         return os
-    except Exception:
+    except:
         pass
     try:
         import nt
         return nt
-    except Exception:
+    except:
         pass
     try:
         import posix
         return posix
-    except Exception:
+    except:
         return None
 
 
@@ -53,11 +53,11 @@ def _is_dir(path):
     try:
         import stat
         return stat.S_ISDIR(module.stat(path).st_mode)
-    except Exception:
+    except:
         try:
             module.listdir(path)
             return True
-        except Exception:
+        except:
             return False
 
 
@@ -67,10 +67,10 @@ def _cwd():
         return u""
     try:
         return unicode(module.getcwdu())
-    except Exception:
+    except:
         try:
             return unicode(module.getcwd())
-        except Exception:
+        except:
             return u""
 
 
@@ -104,7 +104,7 @@ def _project_candidates():
                     value = value()
                 if value:
                     values.append(unicode(getattr(value, "path", value)))
-            except Exception:
+            except:
                 pass
     for attr in ("projectPath", "projectpath", "projectFolder", "projectName"):
         try:
@@ -113,7 +113,7 @@ def _project_candidates():
                 value = value()
             if value:
                 values.append(unicode(value))
-        except Exception:
+        except:
             pass
     return values
 
@@ -137,7 +137,7 @@ def getProjectInfo():
                 folder = value.rstrip(u"\\/")
                 name = _split_path(folder)[1]
                 break
-    except Exception:
+    except:
         pass
     cwd = _cwd()
     if not folder and cwd:
@@ -158,7 +158,7 @@ def _tag_type_names():
             continue
         try:
             names[int(getattr(d3.Tag, attr))] = attr
-        except Exception:
+        except:
             pass
     return names
 
@@ -170,13 +170,13 @@ def _beat_seconds(track, beat):
             continue
         try:
             return float(method(beat))
-        except Exception:
+        except:
             pass
     try:
         beats_per_second = float(track.timeToBeat(1.0)) - float(track.timeToBeat(0.0))
         if beats_per_second > 0:
             return float(beat) / beats_per_second
-    except Exception:
+    except:
         pass
     return None
 
@@ -188,7 +188,7 @@ def _track_length_seconds(track):
             if callable(value):
                 value = value()
             return float(value)
-        except Exception:
+        except:
             pass
     for attr in ("lengthInBeats", "length", "nBeats"):
         try:
@@ -198,7 +198,7 @@ def _track_length_seconds(track):
             seconds = _beat_seconds(track, float(value))
             if seconds is not None:
                 return seconds
-        except Exception:
+        except:
             pass
     return None
 
@@ -209,7 +209,7 @@ def _text_of(value):
     if callable(value):
         try:
             value = value()
-        except Exception:
+        except:
             return u""
     for attr in ("text", "note", "description", "value"):
         inner = getattr(value, attr, None)
@@ -218,7 +218,7 @@ def _text_of(value):
             break
     try:
         return unicode(value).strip()
-    except Exception:
+    except:
         return u""
 
 
@@ -230,7 +230,7 @@ def _section_note(track, cue, beat):
             text = _text_of(getattr(cue, attr))
             if text:
                 return text
-        except Exception:
+        except:
             pass
     for attr in ("noteAtBeat", "getNoteAtBeat"):
         method = getattr(track, attr, None)
@@ -240,7 +240,7 @@ def _section_note(track, cue, beat):
             text = _text_of(method(beat))
             if text:
                 return text
-        except Exception:
+        except:
             pass
     return u""
 
@@ -252,9 +252,65 @@ def _cue_beat(cue):
             if callable(value):
                 value = value()
             return float(value)
-        except Exception:
+        except:
             pass
     return None
+
+
+def _attr_value(owner, name):
+    try:
+        value = getattr(owner, name)
+        if callable(value):
+            value = value()
+        return value
+    except:
+        return None
+
+
+def _call_first(owner, names, *args):
+    for name in names:
+        method = getattr(owner, name, None)
+        if method is None:
+            continue
+        try:
+            return method(*args)
+        except:
+            pass
+    return None
+
+
+def _sequence_items(sequence):
+    """(beat, value) pairs of a Python list or a Designer TimeSequence.
+
+    track.cues is a TimeSequence<Cue_RP>, which has no len(); its key API is
+    probed by name because it is not documented. Anything unknown yields
+    nothing: the section-start and 30 s probes still find the cues.
+    """
+    if sequence is None:
+        return []
+    items = []
+    try:
+        for index in range(len(sequence)):
+            items.append((None, sequence[index]))
+        return items
+    except:
+        pass
+    count = _call_first(sequence, ("nKeys", "numKeys", "keyCount", "size", "count"))
+    try:
+        count = int(count)
+    except:
+        count = 0
+    for index in range(count):
+        value = _call_first(sequence, ("getValue", "value", "keyValue", "getKey", "key", "at"), index)
+        if value is None:
+            continue
+        beat = _call_first(sequence, ("keyTime", "getKeyTime", "timeOfKey", "beatOfKey", "time", "t"), index)
+        try:
+            beat = float(beat)
+        except:
+            beat = None
+        items.append((beat, value))
+    return items
 
 
 def _track_cues(track, section_beats):
@@ -267,22 +323,15 @@ def _track_cues(track, section_beats):
     probes = list(section_beats)
     try:
         probes.append(float(track.timeToBeat(30.0)))
-    except Exception:
+    except:
         pass
     pairs = []
-    try:
-        cues = track.cues
-        if callable(cues):
-            cues = cues()
-        for index in range(len(cues)):
-            cue = cues[index]
-            pairs.append((_cue_beat(cue), cue))
-    except Exception:
-        pass
+    for beat, cue in _sequence_items(_attr_value(track, "cues")):
+        pairs.append((beat if beat is not None else _cue_beat(cue), cue))
     for beat in probes:
         try:
             pairs.append((beat, track.cueAtBeat(beat)))
-        except Exception:
+        except:
             pass
     return pairs
 
@@ -324,14 +373,14 @@ def _track_sheet_entry(track, type_names):
             beat = own_beat
         try:
             tags = cue.getTags()
-        except Exception:
+        except:
             tags = []
         for tag_index in range(len(tags)):
             tag = tags[tag_index]
             try:
                 tag_type = int(tag.type)
                 text = unicode(tag.text)
-            except Exception:
+            except:
                 continue
             if tag_type == tc_type:
                 kind = "TC"
@@ -352,7 +401,7 @@ def _track_sheet_entry(track, type_names):
             continue
         try:
             items = [values[i] for i in range(len(values))]
-        except Exception:
+        except:
             continue
         for item in items:
             text = _text_of(item)
@@ -361,7 +410,7 @@ def _track_sheet_entry(track, type_names):
             beat = getattr(item, "beat", None)
             try:
                 beat = float(beat) if beat is not None else None
-            except Exception:
+            except:
                 beat = None
             add(beat, "NOTE", text)
         break
@@ -389,7 +438,7 @@ def getProjectSheetData():
                 continue
             try:
                 result.append(_track_sheet_entry(track, type_names))
-            except Exception as error:
+            except BaseException as error:
                 result.append({
                     "name": unicode(track.description),
                     "path": unicode(track.path).lower(),
@@ -398,7 +447,7 @@ def getProjectSheetData():
                     "events": [],
                     "error": u"%s: %s" % (type(error).__name__, error),
                 })
-    except Exception:
+    except:
         return _json_result({"ok": False, "error": "Designer could not read the project tracks."})
     return _json_result({"ok": True, "tracks": result})
 
@@ -415,7 +464,7 @@ def binascii_crc32(content):
 def _read_bytes(path):
     try:
         handle = open(path, "rb")
-    except Exception:
+    except:
         return None
     try:
         return handle.read(_SHEET_MAX_BYTES + 1)
@@ -440,7 +489,7 @@ def writeSheetFile(request_json):
         data = request.get("data", "")
         expected = unicode(request.get("expected", "") or "")
         force = bool(request.get("force", False))
-    except Exception:
+    except:
         return _json_result({"ok": False, "error": "Invalid spreadsheet request."})
 
     if not folder:
@@ -451,7 +500,7 @@ def writeSheetFile(request_json):
         return _json_result({"ok": False, "error": "The folder %s does not exist." % folder})
     try:
         content = binascii.a2b_base64(data)
-    except Exception:
+    except:
         return _json_result({"ok": False, "error": "The spreadsheet data is not valid."})
     if not content or len(content) > _SHEET_MAX_BYTES:
         return _json_result({"ok": False, "error": "The spreadsheet data is empty or too large."})
@@ -483,7 +532,7 @@ def writeSheetFile(request_json):
             handle.write(content)
         finally:
             handle.close()
-    except Exception as error:
+    except BaseException as error:
         return _json_result({
             "ok": False,
             "kind": "write",
@@ -543,7 +592,7 @@ def chooseFolder(request_json):
     try:
         request = json.loads(request_json)
         initial = unicode(request.get("initial", "") or "")
-    except Exception:
+    except:
         initial = u""
     if not initial or not _is_dir(initial):
         initial = _DEFAULT_SHEET_FOLDER if _is_dir(_DEFAULT_SHEET_FOLDER) else u""
@@ -562,7 +611,7 @@ def chooseFolder(request_json):
             output = pipe.read()
         finally:
             pipe.close()
-    except Exception as error:
+    except BaseException as error:
         return _json_result({
             "ok": False,
             "error": "Could not open the folder dialog.",
@@ -578,7 +627,7 @@ def chooseFolder(request_json):
         if line.startswith("PATH:"):
             try:
                 folder = binascii.a2b_base64(line[5:].encode("ascii")).decode("utf-8")
-            except Exception:
+            except:
                 break
             return _json_result({"ok": True, "cancelled": False, "folder": folder})
     return _json_result({"ok": False, "error": "The folder dialog did not return a folder."})
