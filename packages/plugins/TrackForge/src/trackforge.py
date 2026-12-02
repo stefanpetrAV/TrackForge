@@ -1,6 +1,7 @@
 __all__ = [
     "getExistingTracks",
     "syncTrack",
+    "setCueTag",
     "reaperRequest",
     "getProjectInfo",
     "getProjectSheetData",
@@ -13,6 +14,36 @@ import re
 
 def _json_result(value):
     return json.dumps(value)
+
+
+_CUE_SECONDS = 30.0
+_TC_SECONDS = 60.0
+_BEAT_TOLERANCE = 0.0001
+
+
+def _tc_section_beat(track):
+    """Beat of the section that holds the TC tag, or None.
+
+    TrackForge puts the TC tag on the section that starts at 60 s. Writing a CUE
+    tag at 30 s may add a section break there, so the TC section is not always
+    section 1: look for the 60 s section first, then the first later section
+    that is not the 30 s cue position.
+    """
+    count = int(track.nSections())
+    if count < 2:
+        return None
+    minute = float(track.timeToBeat(_TC_SECONDS))
+    cue_beat = float(track.timeToBeat(_CUE_SECONDS))
+    first_other = None
+    for index in range(1, count):
+        beat = float(track.sectionToBeat(index))
+        if abs(beat - minute) <= _BEAT_TOLERANCE:
+            return beat
+        if first_other is None and abs(beat - cue_beat) > _BEAT_TOLERANCE:
+            first_other = beat
+    if first_other is not None:
+        return first_other
+    return float(track.sectionToBeat(1))
 
 
 def _active_tracks():
@@ -28,7 +59,7 @@ def _active_tracks():
             second_section_beat = None
             timecode = ""
             if section_count > 1:
-                second_section_beat = float(track.sectionToBeat(1))
+                second_section_beat = _tc_section_beat(track)
                 cue = track.cueAtBeat(second_section_beat)
                 tags = cue.getTags()
                 for tag_index in range(len(tags)):
@@ -36,14 +67,77 @@ def _active_tracks():
                     if int(tag.type) == d3.Tag.TC:
                         timecode = unicode(tag.text)
                         break
-            result.append({
+            entry = {
                 "name": unicode(track.description),
                 "path": path,
                 "sectionCount": section_count,
                 "secondSectionBeat": second_section_beat,
                 "timecode": timecode,
-            })
+            }
+            entry.update(_cue_info(track))
+            result.append(entry)
     return result
+
+
+def _cue_tag_type():
+    import d3
+
+    return getattr(d3.Tag, "CUE", None)
+
+
+def _tags_of_type(cue, tag_type):
+    found = []
+    if cue is None or tag_type is None:
+        return found
+    tags = cue.getTags()
+    for tag_index in range(len(tags)):
+        tag = tags[tag_index]
+        if int(tag.type) == int(tag_type):
+            found.append(unicode(tag.text))
+    return found
+
+
+def _cue_info(track):
+    """CUE tag details used by the Auto cues tab.
+
+    Every read is best effort: a failure here must not hide the track from the
+    other tabs, so missing values are reported as empty or None.
+    """
+    info = {
+        "cueTag": "",
+        "cueTags": [],
+        "lengthSeconds": None,
+        "secondSectionSeconds": None,
+    }
+    cue_type = _cue_tag_type()
+    try:
+        info["lengthSeconds"] = float(track.beatToTime(track.lengthInBeats))
+    except:
+        pass
+    try:
+        # First section break after the start: the cue at 30 s must not come after it.
+        if int(track.nSections()) > 1:
+            info["secondSectionSeconds"] = float(track.beatToTime(track.sectionToBeat(1)))
+    except:
+        pass
+    if cue_type is None:
+        return info
+    try:
+        tags = _tags_of_type(track.cueAtBeat(track.timeToBeat(_CUE_SECONDS)), cue_type)
+        if tags:
+            info["cueTag"] = tags[0]
+    except:
+        pass
+    try:
+        all_tags = []
+        cues = track.cues
+        for cue_index in range(len(cues)):
+            all_tags.extend(_tags_of_type(cues[cue_index], cue_type))
+        info["cueTags"] = all_tags
+    except:
+        if info["cueTag"]:
+            info["cueTags"] = [info["cueTag"]]
+    return info
 
 
 def _find_active_track(path):
@@ -140,9 +234,9 @@ def syncTrack(request_json):
                     "ok": False,
                     "error": "Designer did not create the required sections.",
                 })
-            second_section_beat = float(track.sectionToBeat(1))
+            second_section_beat = _tc_section_beat(track)
         else:
-            second_section_beat = float(track.sectionToBeat(1))
+            second_section_beat = _tc_section_beat(track)
 
         if not timecode:
             if created or structure_changed:
@@ -155,7 +249,7 @@ def syncTrack(request_json):
                     })
 
             section_count = int(track.nSections())
-            if section_count < 2 or abs(float(track.sectionToBeat(1)) - float(second_section_beat)) > 0.0001:
+            if section_count < 2 or abs(float(_tc_section_beat(track)) - float(second_section_beat)) > 0.0001:
                 return _json_result({
                     "ok": False,
                     "error": "The second section was not saved correctly.",
@@ -192,7 +286,7 @@ def syncTrack(request_json):
                 })
 
         section_count = int(track.nSections())
-        if section_count < 2 or abs(float(track.sectionToBeat(1)) - float(second_section_beat)) > 0.0001:
+        if section_count < 2 or abs(float(_tc_section_beat(track)) - float(second_section_beat)) > 0.0001:
             return _json_result({
                 "ok": False,
                 "error": "The second section was not saved correctly.",
@@ -223,6 +317,76 @@ def syncTrack(request_json):
         "name": title,
         "path": path,
         "timecode": timecode,
+    })
+
+
+def setCueTag(request_json):
+    """Write one CUE tag at 30 s, in section 0, before the TC tag at 60 s."""
+    import d3
+
+    try:
+        request = json.loads(request_json)
+        path = unicode(request.get("path", "")).strip().lower()
+        number = unicode(request.get("cue", "")).strip()
+    except:
+        return _json_result({"ok": False, "error": "Invalid request."})
+
+    if not re.match(r"^objects/track/[^/]+\.apx$", path):
+        return _json_result({"ok": False, "error": "Invalid track."})
+    if not re.match(r"^\d+(?:\.\d+){0,2}$", number):
+        return _json_result({"ok": False, "error": "Invalid cue number; use X, X.Y or X.Y.Z."})
+
+    cue_type = _cue_tag_type()
+    if cue_type is None:
+        return _json_result({"ok": False, "error": "This Designer version has no CUE tag type."})
+
+    try:
+        track = _find_active_track(path)
+        if track is None:
+            return _json_result({"ok": False, "error": "The track no longer exists in Designer."})
+
+        cue_beat = float(track.timeToBeat(_CUE_SECONDS))
+        if float(track.lengthInBeats) <= cue_beat:
+            return _json_result({"ok": False, "error": "Track is shorter than 30 s."})
+        section_count = int(track.nSections())
+        if section_count > 1 and float(track.sectionToBeat(1)) < cue_beat - _BEAT_TOLERANCE:
+            return _json_result({
+                "ok": False,
+                "error": "Section 1 starts before 30 s, so 30 s is not in section 0.",
+            })
+
+        second_section_beat = _tc_section_beat(track)
+        timecode_before = []
+        if second_section_beat is not None:
+            timecode_before = _tags_of_type(track.cueAtBeat(second_section_beat), d3.Tag.TC)
+
+        current = _tags_of_type(track.cueAtBeat(cue_beat), cue_type)
+        if current == [number]:
+            return _json_result({"ok": True, "action": "unchanged", "path": path, "cue": number})
+
+        markDirty(track)
+        track.setTagAtBeat(cue_beat, d3.Tag(cue_type, number))
+        track.save()
+        track = _find_active_track(path)
+        if track is None:
+            return _json_result({"ok": False, "error": "The track is no longer available after saving."})
+
+        if _tags_of_type(track.cueAtBeat(cue_beat), cue_type) != [number]:
+            return _json_result({"ok": False, "error": "Designer did not confirm the CUE tag at 30 s."})
+        if second_section_beat is not None:
+            after_beat = _tc_section_beat(track)
+            if after_beat is None or abs(float(after_beat) - second_section_beat) > _BEAT_TOLERANCE:
+                return _json_result({"ok": False, "error": "The TC section changed while writing the cue."})
+            if _tags_of_type(track.cueAtBeat(second_section_beat), d3.Tag.TC) != timecode_before:
+                return _json_result({"ok": False, "error": "The TC tag changed while writing the cue."})
+    except:
+        return _json_result({"ok": False, "error": "Designer did not complete the cue operation."})
+
+    return _json_result({
+        "ok": True,
+        "action": "updated" if current else "created",
+        "path": path,
+        "cue": number,
     })
 
 

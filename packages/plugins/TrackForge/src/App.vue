@@ -14,6 +14,8 @@ import ReaperConnect from './ReaperConnect.vue'
 import SpreadsheetSync from './SpreadsheetSync.vue'
 import { fetchProjectFromDesigner, type ProjectInfo, type SpreadsheetApi } from './spreadsheetApi'
 import type { SheetTrack } from './projectSheet'
+import AutoCues from './AutoCues.vue'
+import type { AutoCuesApi, CueTagResult } from './cueNumbering'
 import { fetchReaperDirect } from './reaperRegions'
 import type {
   ReaperConnectApi,
@@ -28,6 +30,10 @@ interface DesignerTrack {
   sectionCount: number
   secondSectionBeat: number | null
   timecode: string
+  cueTag: string
+  cueTags: string[]
+  lengthSeconds: number | null
+  secondSectionSeconds: number | null
 }
 
 interface ApiResult<T> {
@@ -56,6 +62,7 @@ const { endpoint, connected } = useDesigner()
 const {
   getExistingTracks,
   syncTrack,
+  setCueTag,
   reaperRequest,
   getProjectInfo,
   getProjectSheetData,
@@ -64,7 +71,7 @@ const {
 } = trackforge(endpoint.value)
 const sheetSync = ref<InstanceType<typeof SpreadsheetSync> | null>(null)
 
-const activeTab = ref<'import' | 'reaper'>('import')
+const activeTab = ref<'import' | 'reaper' | 'cues'>('import')
 const reaperState = ref<ReaperConnectionState>('idle')
 const reaperAttention = ref(0)
 const reaperLabels: Record<ReaperConnectionState, string> = {
@@ -191,7 +198,13 @@ async function refreshExistingTracks() {
   if (!result.ok || !result.tracks) {
     throw new Error(result.error || 'Could not read existing tracks from Designer.')
   }
-  existingTracks.value = result.tracks
+  existingTracks.value = result.tracks.map(track => ({
+    ...track,
+    cueTag: track.cueTag ?? '',
+    cueTags: track.cueTags ?? [],
+    lengthSeconds: track.lengthSeconds ?? null,
+    secondSectionSeconds: track.secondSectionSeconds ?? null,
+  }))
   for (const row of rows.value) {
     if (operationFor(row) === 'unchanged' || operationFor(row) === 'exists') row.selected = false
   }
@@ -346,6 +359,13 @@ const spreadsheetApi: SpreadsheetApi = {
   },
 }
 
+const autoCuesApi: AutoCuesApi = {
+  async setCueTag(request) {
+    return parseResponse<CueTagResult>(await setCueTag(JSON.stringify(request)))
+  },
+  refreshTracks: refreshExistingTracks,
+}
+
 onMounted(async () => {
   try {
     await registration
@@ -384,6 +404,7 @@ onMounted(async () => {
         ReaperConnect
         <span v-if="reaperAttention" class="tab-badge">{{ reaperAttention }}</span>
       </button>
+      <button class="tab" :class="{ active: activeTab === 'cues' }" @click="activeTab = 'cues'">Auto cues</button>
     </nav>
 
     <SpreadsheetSync ref="sheetSync" class="sheet-sync" :designer-connected="connected" :api="spreadsheetApi" />
@@ -394,6 +415,14 @@ onMounted(async () => {
         :tracks="existingTracks"
         :api="reaperApi"
         @status="setReaperStatus"
+      />
+    </main>
+
+    <main v-show="activeTab === 'cues'">
+      <AutoCues
+        :designer-connected="connected"
+        :tracks="existingTracks"
+        :api="autoCuesApi"
       />
     </main>
 
