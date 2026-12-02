@@ -11,6 +11,8 @@ import {
 } from './importParser'
 import { trackforge } from './trackforge.py'
 import ReaperConnect from './ReaperConnect.vue'
+import AutoCues from './AutoCues.vue'
+import type { AutoCuesApi, CueTagResult } from './cueNumbering'
 import { fetchReaperDirect } from './reaperRegions'
 import type {
   ReaperConnectApi,
@@ -25,6 +27,10 @@ interface DesignerTrack {
   sectionCount: number
   secondSectionBeat: number | null
   timecode: string
+  cueTag: string
+  cueTags: string[]
+  lengthSeconds: number | null
+  secondSectionSeconds: number | null
 }
 
 interface ApiResult<T> {
@@ -50,9 +56,9 @@ interface PreviewTrack {
 }
 
 const { endpoint, connected } = useDesigner()
-const { getExistingTracks, syncTrack, reaperRequest, registration } = trackforge(endpoint.value)
+const { getExistingTracks, syncTrack, setCueTag, reaperRequest, registration } = trackforge(endpoint.value)
 
-const activeTab = ref<'import' | 'reaper'>('import')
+const activeTab = ref<'import' | 'reaper' | 'cues'>('import')
 const reaperState = ref<ReaperConnectionState>('idle')
 const reaperAttention = ref(0)
 const reaperLabels: Record<ReaperConnectionState, string> = {
@@ -179,7 +185,13 @@ async function refreshExistingTracks() {
   if (!result.ok || !result.tracks) {
     throw new Error(result.error || 'Could not read existing tracks from Designer.')
   }
-  existingTracks.value = result.tracks
+  existingTracks.value = result.tracks.map(track => ({
+    ...track,
+    cueTag: track.cueTag ?? '',
+    cueTags: track.cueTags ?? [],
+    lengthSeconds: track.lengthSeconds ?? null,
+    secondSectionSeconds: track.secondSectionSeconds ?? null,
+  }))
   for (const row of rows.value) {
     if (operationFor(row) === 'unchanged' || operationFor(row) === 'exists') row.selected = false
   }
@@ -303,6 +315,13 @@ const reaperApi: ReaperConnectApi = {
   refreshTracks: refreshExistingTracks,
 }
 
+const autoCuesApi: AutoCuesApi = {
+  async setCueTag(request) {
+    return parseResponse<CueTagResult>(await setCueTag(JSON.stringify(request)))
+  },
+  refreshTracks: refreshExistingTracks,
+}
+
 onMounted(async () => {
   try {
     await registration
@@ -341,6 +360,7 @@ onMounted(async () => {
         ReaperConnect
         <span v-if="reaperAttention" class="tab-badge">{{ reaperAttention }}</span>
       </button>
+      <button class="tab" :class="{ active: activeTab === 'cues' }" @click="activeTab = 'cues'">Auto cues</button>
     </nav>
 
     <main v-show="activeTab === 'reaper'">
@@ -349,6 +369,14 @@ onMounted(async () => {
         :tracks="existingTracks"
         :api="reaperApi"
         @status="setReaperStatus"
+      />
+    </main>
+
+    <main v-show="activeTab === 'cues'">
+      <AutoCues
+        :designer-connected="connected"
+        :tracks="existingTracks"
+        :api="autoCuesApi"
       />
     </main>
 
