@@ -283,7 +283,7 @@ def _sequence_items(sequence):
     """(beat, value) pairs of a Python list or a Designer TimeSequence.
 
     track.cues is a TimeSequence<Cue_RP>, which has no len(); its key API is
-    probed by name because it is not documented. Anything unknown yields
+    read with n()/getT(i)/getV(i) from the d3 stub, other names are fallbacks. Anything unknown yields
     nothing: the section-start and 30 s probes still find the cues.
     """
     if sequence is None:
@@ -295,16 +295,16 @@ def _sequence_items(sequence):
         return items
     except:
         pass
-    count = _call_first(sequence, ("nKeys", "numKeys", "keyCount", "size", "count"))
+    count = _call_first(sequence, ("n", "nKeys", "numKeys", "keyCount", "size"))
     try:
         count = int(count)
     except:
         count = 0
     for index in range(count):
-        value = _call_first(sequence, ("getValue", "value", "keyValue", "getKey", "key", "at"), index)
+        value = _call_first(sequence, ("getV", "getValue", "value", "keyValue", "getKey", "at"), index)
         if value is None:
             continue
-        beat = _call_first(sequence, ("keyTime", "getKeyTime", "timeOfKey", "beatOfKey", "time", "t"), index)
+        beat = _call_first(sequence, ("getT", "keyTime", "getKeyTime", "t"), index)
         try:
             beat = float(beat)
         except:
@@ -425,6 +425,306 @@ def _track_sheet_entry(track, type_names):
     }
 
 
+_MEDIA_FOLDERS = (
+    "objects/videofile/", "objects/video/", "objects/audiofile/", "objects/audio/",
+    "objects/audiotrack/", "objects/imagefile/", "objects/image/", "objects/notchblock/",
+)
+_MEDIA_CLASSES = ("VideoFile", "VideoClip", "AudioFile", "AudioTrack", "ImageFile", "NotchBlock")
+_MAX_MEDIA = 20000
+_SIMPLE_TYPES = (int, long, float, bool, basestring)
+
+
+def _resource_path(resource):
+    try:
+        return unicode(resource.path).replace(u"\\", u"/")
+    except:
+        return u""
+
+
+def _resource_label(resource):
+    for attr in ("description", "name"):
+        try:
+            value = getattr(resource, attr)
+            if callable(value):
+                value = value()
+            if value:
+                return unicode(value)
+        except:
+            pass
+    return u""
+
+
+def _resource_version(resource):
+    for attr in ("version", "currentVersion", "versionNumber", "fileVersion"):
+        try:
+            value = getattr(resource, attr)
+            if callable(value):
+                value = value()
+            if value is not None and value != "":
+                return unicode(getattr(value, "name", value))
+        except:
+            pass
+    return u""
+
+
+def _is_media(resource):
+    path = _resource_path(resource).lower()
+    return any(path.startswith(folder) for folder in _MEDIA_FOLDERS)
+
+
+def _key_sequence_items(sequence):
+    """(beat, resource) keys of a layer property (KeySequence)."""
+    items = []
+    count = _call_first(sequence, ("nKeys", "n"))
+    try:
+        count = int(count)
+    except:
+        count = 0
+    for index in range(count):
+        key = _call_first(sequence, ("key", "getV"), index)
+        resource = getattr(key, "r", None) if key is not None else None
+        if resource is None:
+            resource = key
+        beat = _call_first(sequence, ("t", "getT"), index)
+        try:
+            beat = float(beat)
+        except:
+            beat = None
+        items.append((beat, resource))
+    return items
+
+
+def _layer_sequences(layer):
+    """(property name, KeySequence) for every sequenced property of a layer."""
+    result = []
+    try:
+        sequences = layer.sequences
+        if callable(sequences):
+            sequences = sequences()
+        sequences = [sequences[i] for i in range(len(sequences))]
+    except:
+        sequences = []
+    for field_sequence in sequences:
+        name = u""
+        for attr in ("name", "fieldName", "field", "description"):
+            try:
+                value = getattr(field_sequence, attr)
+                if callable(value):
+                    value = value()
+                if value:
+                    name = unicode(getattr(value, "name", value))
+                    break
+            except:
+                pass
+        sequence = getattr(field_sequence, "sequence", None)
+        if sequence is not None:
+            result.append((name, sequence))
+    if not result:
+        for name in ("video", "audio", "media", "clip"):
+            try:
+                field_sequence = layer.findSequence(name)
+            except:
+                field_sequence = None
+            sequence = getattr(field_sequence, "sequence", None) if field_sequence is not None else None
+            if sequence is not None:
+                result.append((unicode(name), sequence))
+    return result
+
+
+def _module_type_name(layer):
+    try:
+        value = layer.moduleType()
+    except:
+        value = getattr(layer, "moduleType", None)
+    if value is None:
+        return u""
+    for attr in ("__name__", "name", "description"):
+        try:
+            text = getattr(value, attr)
+            if text:
+                return unicode(text)
+        except:
+            pass
+    try:
+        return unicode(value)
+    except:
+        return u""
+
+
+def _track_layers(track):
+    layers = _attr_value(track, "layers")
+    if layers is None:
+        return []
+    try:
+        return [layers[i] for i in range(len(layers))]
+    except:
+        return [value for _, value in _sequence_items(layers)]
+
+
+def _track_media(track):
+    """Media keyed on the track's layers, with the time each one starts."""
+    media = []
+    for layer in _track_layers(track):
+        try:
+            layer_name = unicode(getattr(layer, "name", u"") or u"")
+        except:
+            layer_name = u""
+        module = _module_type_name(layer)
+        try:
+            start = _beat_seconds(track, float(layer.tStart))
+            end = _beat_seconds(track, float(layer.tEnd))
+        except:
+            start = end = None
+        try:
+            enabled = bool(layer.enabled)
+        except:
+            enabled = True
+        seen = set()
+        for field, sequence in _layer_sequences(layer):
+            for beat, resource in _key_sequence_items(sequence):
+                if resource is None or not _is_media(resource):
+                    continue
+                path = _resource_path(resource)
+                key = (path, beat)
+                if key in seen:
+                    continue
+                seen.add(key)
+                media.append({
+                    "layer": layer_name,
+                    "module": module,
+                    "field": field,
+                    "enabled": enabled,
+                    "layerStart": start,
+                    "layerEnd": end,
+                    "keySeconds": _beat_seconds(track, beat) if beat is not None else None,
+                    "path": path,
+                    "name": _resource_label(resource),
+                    "version": _resource_version(resource),
+                })
+    return media
+
+
+def _project_media():
+    """Paths of every media file in the project, to find newer versions."""
+    import d3
+
+    paths = []
+    seen = set()
+    for class_name in _MEDIA_CLASSES:
+        cls = getattr(d3, class_name, None)
+        if cls is None:
+            continue
+        try:
+            resources = resourceManager.allResources(cls)
+            count = len(resources)
+        except:
+            continue
+        for index in range(count):
+            if len(paths) >= _MAX_MEDIA:
+                return paths
+            try:
+                path = _resource_path(resources[index])
+            except:
+                continue
+            if path and path not in seen:
+                seen.add(path)
+                paths.append({"path": path, "version": _resource_version(resources[index])})
+    return paths
+
+
+def _scalar_fields(value, limit=30):
+    """Readable simple properties of a Designer object, for the Session sheet."""
+    result = []
+    try:
+        names = dir(value)
+    except:
+        return result
+    for name in names:
+        if name.startswith("_") or len(result) >= limit:
+            continue
+        try:
+            item = getattr(value, name)
+        except:
+            continue
+        if callable(item) or not isinstance(item, _SIMPLE_TYPES):
+            continue
+        try:
+            text = unicode(item)
+        except:
+            continue
+        if len(text) > 200:
+            text = text[:200]
+        result.append([unicode(name), text])
+    return result
+
+
+def _first_attr(value, names):
+    for name in names:
+        try:
+            item = getattr(value, name)
+            if callable(item):
+                item = item()
+            if item is not None and item != "":
+                return unicode(getattr(item, "name", item))
+        except:
+            pass
+    return u""
+
+
+def _machines():
+    import d3
+
+    machines = []
+    cls = getattr(d3, "Machine", None)
+    resources = []
+    if cls is not None:
+        try:
+            found = resourceManager.allResources(cls)
+            resources = [found[i] for i in range(len(found))]
+        except:
+            resources = []
+    for machine in resources:
+        machines.append({
+            "name": _first_attr(machine, ("description", "name", "hostname")),
+            "hostname": _first_attr(machine, ("hostname", "hostName", "computerName", "netName")),
+            "address": _first_attr(machine, ("ipAddress", "ip", "address", "ipAddressString")),
+            "role": _first_attr(machine, ("role", "machineRole", "d3NetRole")),
+            "type": _first_attr(machine, ("type", "machineType", "model", "hardwareType")),
+            "version": _first_attr(machine, ("softwareVersion", "d3Version", "version", "buildVersion")),
+            "status": _first_attr(machine, ("status", "state", "online", "isOnline", "connected")),
+            "path": _resource_path(machine),
+            "details": _scalar_fields(machine),
+        })
+    return machines
+
+
+def _session_info():
+    import d3
+
+    info = {}
+    info["designerVersion"] = _first_attr(d3, ("__version__", "version", "releaseVersion"))
+    if not info["designerVersion"]:
+        try:
+            info["designerVersion"] = _first_attr(state, ("version", "releaseVersion", "buildVersion"))
+        except:
+            pass
+    sections = []
+    for label, owner_name in (("Designer state", "state"), ("d3 network", "d3NetManager")):
+        owner = getattr(d3, owner_name, None)
+        if owner is None:
+            try:
+                owner = globals().get(owner_name)
+            except:
+                owner = None
+        if owner is not None:
+            fields = _scalar_fields(owner, 40)
+            if fields:
+                sections.append({"title": label, "fields": fields})
+    info["sections"] = sections
+    info["machines"] = _machines()
+    return info
+
+
 def getProjectSheetData():
     import d3
 
@@ -437,7 +737,12 @@ def getProjectSheetData():
             if not unicode(track.path).lower().startswith("objects/track/"):
                 continue
             try:
-                result.append(_track_sheet_entry(track, type_names))
+                entry = _track_sheet_entry(track, type_names)
+                try:
+                    entry["media"] = _track_media(track)
+                except:
+                    entry["media"] = []
+                result.append(entry)
             except BaseException as error:
                 result.append({
                     "name": unicode(track.description),
@@ -445,11 +750,20 @@ def getProjectSheetData():
                     "sectionCount": None,
                     "lengthSeconds": None,
                     "events": [],
+                    "media": [],
                     "error": u"%s: %s" % (type(error).__name__, error),
                 })
     except:
         return _json_result({"ok": False, "error": "Designer could not read the project tracks."})
-    return _json_result({"ok": True, "tracks": result})
+    try:
+        project_media = _project_media()
+    except:
+        project_media = []
+    try:
+        session = _session_info()
+    except:
+        session = {"designerVersion": u"", "sections": [], "machines": []}
+    return _json_result({"ok": True, "tracks": result, "projectMedia": project_media, "session": session})
 
 
 def _fingerprint(content):

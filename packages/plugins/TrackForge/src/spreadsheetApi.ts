@@ -1,4 +1,4 @@
-import type { SheetTrack } from './projectSheet'
+import type { SheetData } from './projectSheet'
 
 export interface ProjectInfo {
   name: string
@@ -41,7 +41,7 @@ export interface SheetWriteResult {
 
 export interface SpreadsheetApi {
   getProjectInfo: () => Promise<ProjectInfo>
-  getSheetData: () => Promise<SheetTrack[]>
+  getSheetData: () => Promise<SheetData>
   writeSheet: (request: SheetWriteRequest) => Promise<SheetWriteResult>
   /** Opens the Windows folder dialog on the Designer computer. */
   chooseFolder: (initial: string) => Promise<FolderChoice>

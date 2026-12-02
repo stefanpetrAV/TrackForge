@@ -64,12 +64,19 @@ TrackForge can keep an Excel file describing the whole Designer project, whateve
 2. **Update / create sheet** writes it immediately. The file is named `<project name>_trackforge.xlsx` and is created if it does not exist.
 3. **Auto-update** is on by default: the sheet is created when the plugin opens and rewritten after every change TrackForge makes in Designer (file import, ReaperConnect, automatic cues), so it exists whatever the import source. A rewrite only happens when the data changed. Turn it off to update only with the button.
 
-The file has two worksheets:
+The file is formatted for reading and printing, with the TrackForge logo, the project name and a header on every worksheet:
 
 | Worksheet | Content |
 | --- | --- |
-| `Tracks` | One row per track: name, all TC tags, cues, notes (several values separated by ` \| `), number of sections, length, Designer path. |
+| `Overview` | Project name and folder, last update, Designer version, and a summary: tracks, TC tags, cues, notes, media, media with a newer version, machines. |
+| `Tracks` | One row per track: name, all TC tags, cues, notes (several values separated by ` \| `), number of media, sections, length, Designer path. |
+| `Media` | One row per media key on a track layer: track, layer, layer type, media file, **version in timeline**, version status, key time, layer start and end, disabled layers, Designer path. |
 | `Events` | One row per TC tag, cue, note or other tag: track, section, time from the start of the track, type, value. |
+| `Session` | The machines in the d3 network (name, hostname, IP, role, type, software version, status) and other session properties Designer reports. |
+
+The version in timeline is the version Designer reports for the media, or the `v###` number in the file name (for example `intro_v003.mov`). When the project holds a higher version of the same file, the version status says *Newer version v### available*.
+
+Changes to the Session worksheet alone (for example a machine going offline) do not trigger an automatic rewrite; they are written with the next change or with **Update / create sheet**.
 
 **Manual edits.** TrackForge remembers what it last wrote. If the file was changed by hand since then, it does not overwrite it: it lists the changed cells and asks whether to **Overwrite** with the current Designer data or **Keep my edits** (automatic updates then pause until you update the sheet again). A file with the same name that TrackForge did not write is treated the same way. Close the file in Excel before an update, because Windows locks open files.
 

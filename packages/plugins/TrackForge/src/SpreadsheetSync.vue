@@ -2,20 +2,24 @@
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import {
   base64ToBytes,
-  buildSheetSnapshot,
+  buildSheetModels,
   bytesToBase64,
   diffSnapshots,
   readWorkbook,
   sheetFileName,
+  snapshotOf,
   snapshotsEqual,
-  writeWorkbook,
   type CellChange,
+  type SheetModel,
   type SheetSnapshot,
 } from './projectSheet'
+import { writeStyledWorkbook } from './sheetWorkbook'
 import type { SpreadsheetApi, SheetWriteResult } from './spreadsheetApi'
 
 const props = defineProps<{
   designerConnected: boolean
+  designerEndpoint: string
+  pluginVersion: string
   api: SpreadsheetApi
 }>()
 
@@ -128,12 +132,12 @@ async function browseFolder() {
   }
 }
 
-async function write(snapshot: SheetSnapshot, force: boolean): Promise<SheetWriteResult> {
+async function write(models: SheetModel[], force: boolean): Promise<SheetWriteResult> {
   const key = targetKey()
   return props.api.writeSheet({
     folder: settings.folder.trim(),
     filename: fileName.value,
-    data: bytesToBase64(writeWorkbook(snapshot)),
+    data: bytesToBase64(await writeStyledWorkbook(models)),
     expected: settings.written[key]?.fingerprint ?? '',
     force,
   })
@@ -153,12 +157,20 @@ async function sync(mode: 'manual' | 'auto', force = false) {
   errorText.value = ''
   if (mode === 'manual' || force) conflict.value = null
   try {
-    const snapshot = buildSheetSnapshot(await props.api.getSheetData())
+    const models = buildSheetModels(await props.api.getSheetData(), {
+      projectName: projectName.value,
+      projectFolder: projectFolder.value,
+      fileName: fileName.value,
+      designerEndpoint: props.designerEndpoint,
+      pluginVersion: props.pluginVersion,
+      generatedAt: new Date(),
+    })
+    const snapshot = snapshotOf(models)
     const key = targetKey()
     const previous = settings.written[key]
     if (mode === 'auto' && !force && previous && snapshotsEqual(previous.snapshot, snapshot)) return
 
-    let result = await write(snapshot, force)
+    let result = await write(models, force)
     if (!result.ok && result.kind === 'modified') {
       let changes: CellChange[] = []
       let unreadable = !result.current
@@ -171,7 +183,7 @@ async function sync(mode: 'manual' | 'auto', force = false) {
       }
       if (previous && !unreadable && !changes.length) {
         // Saved again (for example by Excel) without changing any value.
-        result = await write(snapshot, true)
+        result = await write(models, true)
       } else {
         conflict.value = { path: result.path ?? fileName.value, known: Boolean(previous), changes, unreadable }
         statusText.value = ''

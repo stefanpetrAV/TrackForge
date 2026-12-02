@@ -14,7 +14,8 @@ import { trackforge_sheet } from './trackforge_sheet.py'
 import ReaperConnect from './ReaperConnect.vue'
 import SpreadsheetSync from './SpreadsheetSync.vue'
 import { fetchProjectFromDesigner, type FolderChoice, type ProjectInfo, type SpreadsheetApi } from './spreadsheetApi'
-import type { SheetTrack } from './projectSheet'
+import type { SheetData } from './projectSheet'
+import { PLUGIN_VERSION } from './version'
 import AutoCues from './AutoCues.vue'
 import type { AutoCuesApi, CueTagResult } from './cueNumbering'
 import { fetchReaperDirect } from './reaperRegions'
@@ -397,10 +398,10 @@ const spreadsheetApi: SpreadsheetApi = {
     return info
   },
   async getSheetData() {
-    const result = await callPython<{ ok: boolean; error?: string; tracks?: SheetTrack[] }>(
+    const result = await callPython<{ ok: boolean; error?: string } & Partial<SheetData>>(
       'getProjectSheetData', () => getProjectSheetData(), 'trackforge_sheet')
     if (!result.ok || !result.tracks) throw new Error(result.error || 'Could not read the project from Designer.')
-    return result.tracks
+    return { tracks: result.tracks, projectMedia: result.projectMedia ?? [], session: result.session }
   },
   async writeSheet(request) {
     return callPython('writeSheetFile', () => writeSheetFile(JSON.stringify(request)), 'trackforge_sheet')
@@ -458,7 +459,7 @@ onMounted(async () => {
       <button class="tab" :class="{ active: activeTab === 'cues' }" @click="activeTab = 'cues'">Auto cues</button>
     </nav>
 
-    <SpreadsheetSync ref="sheetSync" class="sheet-sync" :designer-connected="connected" :api="spreadsheetApi" />
+    <SpreadsheetSync ref="sheetSync" class="sheet-sync" :designer-connected="connected" :designer-endpoint="endpoint" :plugin-version="PLUGIN_VERSION" :api="spreadsheetApi" />
 
     <main v-show="activeTab === 'reaper'">
       <ReaperConnect
