@@ -1,8 +1,8 @@
 # TrackForge
 
-**TrackForge** is a local plugin for Disguise Designer. It imports CSV or Excel `.xlsx` track lists or REAPER regions, previews the changes, and creates tracks or updates the timecode (TC) tag on existing tracks. It can add one automatic cue per track and keeps an Excel spreadsheet of the whole project (tracks, TC tags, cues, notes, media versions, d3 network) up to date.
+**TrackForge** is a local plugin for Disguise Designer. It imports CSV or Excel `.xlsx` track lists or REAPER regions, previews the changes, and creates tracks or updates the timecode (TC) tag on existing tracks. It can add one automatic cue per track, build Designer setlists (also from an Excel, CSV or PDF running order) and keeps an Excel spreadsheet of the whole project (tracks, TC tags, cues, notes, media versions, d3 network) up to date.
 
-**Ready-to-install release:** [TrackForge-v0.4.1.zip](./release/TrackForge-v0.4.1.zip)
+**Ready-to-install release:** [TrackForge-v0.5.0.zip](./release/TrackForge-v0.5.0.zip)
 
 ## GitHub release and source
 
@@ -56,6 +56,18 @@ The **Auto cues** tab adds one CUE tag per track at 30 seconds, inside section 0
 
 Cue numbers follow the disguise schema `X`, `X.Y` or `X.Y.Z`. Only the CUE tag at 30 s is written; sections and the TC tag are not changed.
 
+## Setlist
+
+The **Setlist** tab builds the show running order and writes it to Designer as a setlist.
+
+1. Choose an existing setlist, or **+ New setlist** and a name. Choose the transport the setlist should be assigned to.
+2. Set the order: drag the rows or use the arrows, add tracks from **Other tracks** (**Add all** adds them in TC order), or read it from a document.
+3. **Order from a document** reads an Excel `.xlsx`, CSV or PDF running order. Timecodes are not needed: each line is matched to a track by its name, ignoring numbering (`1.`, `#02 -`) and durations (`3:45`). Small spelling differences are accepted and marked *Similar name*. Lines that name no track (titles, notes, new songs) are listed apart, and a track can be picked for any of them by hand. **Use this order** puts the result in the running order.
+4. **Write setlist to Designer** creates or updates the setlist and assigns it to the transport. Designer's API can only add tracks at the end of a setlist: when tracks are only added, TrackForge appends them; when the order changes or a track is removed, it builds the setlist again under the same name, points the transports at the new one and moves the old one to the Designer trash.
+5. **Playback** sends commands to the chosen transport through Designer's API: go to a track (⇥ in the table), play, play section, stop, start of track, previous and next track. The track on the transport is highlighted. Previous and next follow the setlist assigned to the transport in Designer.
+
+A scanned PDF has no text to read; export the running order from its original program instead. Automatic setlists are shown but cannot be edited.
+
 ## Project spreadsheet
 
 TrackForge can keep an Excel file describing the whole Designer project, whatever the source of the tracks (file import, ReaperConnect, automatic cues, or tracks made by hand in Designer). The bar under the tabs controls it.
@@ -68,10 +80,11 @@ The file is formatted for reading and printing, with the TrackForge logo, the pr
 
 | Worksheet | Content |
 | --- | --- |
-| `Overview` | Project name and folder, last update, Designer version, and a summary: tracks, TC tags, cues, notes, media, media with a newer version, machines. |
+| `Overview` | Project name and folder, last update, Designer version, and a summary: tracks, TC tags, cues, notes, media, media with a newer version, machines, setlists. |
 | `Tracks` | One row per track: name, all TC tags, cues, notes (several values separated by ` \| `), number of media, sections, length, Designer path. |
 | `Media` | One row per media key on a track layer: track, layer, layer type, media file, **version in timeline**, version status, key time, layer start and end, disabled layers, Designer path. |
 | `Events` | One row per TC tag, cue, note or other tag: track, section, time from the start of the track, type, value. |
+| `Setlists` | One row per track of each setlist, in running order: setlist, position, track, TC tags, cues, length, transports using the setlist. |
 | `Session` | The machines in the d3 network (name, hostname, IP, role, type, software version, status) and other session properties Designer reports. |
 
 The version in timeline is the version Designer reports for the media, or the `v###` number in the file name (for example `intro_v003.mov`). When the project holds a higher version of the same file, the version status says *Newer version v### available*.
@@ -134,9 +147,9 @@ Created by Stefano Petroni
 
 # TrackForge (Italiano)
 
-**TrackForge** è un plugin locale per Disguise Designer. Importa scalette CSV o Excel `.xlsx` o le region di REAPER, mostra un'anteprima delle modifiche e crea le track oppure aggiorna il tag timecode (TC) delle track esistenti. Può aggiungere una cue automatica per track e tiene aggiornato un foglio Excel con tutto il progetto (track, tag TC, cue, note, versioni dei media, rete d3).
+**TrackForge** è un plugin locale per Disguise Designer. Importa scalette CSV o Excel `.xlsx` o le region di REAPER, mostra un'anteprima delle modifiche e crea le track oppure aggiorna il tag timecode (TC) delle track esistenti. Può aggiungere una cue automatica per track, creare le setlist di Designer (anche da una scaletta Excel, CSV o PDF) e tiene aggiornato un foglio Excel con tutto il progetto (track, tag TC, cue, note, versioni dei media, rete d3).
 
-**Release pronta per l'installazione:** [TrackForge-v0.4.1.zip](./release/TrackForge-v0.4.1.zip)
+**Release pronta per l'installazione:** [TrackForge-v0.5.0.zip](./release/TrackForge-v0.5.0.zip)
 
 ## Release GitHub e sorgenti
 
@@ -190,6 +203,18 @@ La scheda **Auto cues** aggiunge un tag CUE per ogni track a 30 secondi, nella s
 
 I numeri di cue seguono lo schema disguise `X`, `X.Y` o `X.Y.Z`. Viene scritto solo il tag CUE a 30 s; section e tag TC non vengono modificati.
 
+## Setlist
+
+La scheda **Setlist** costruisce la scaletta dello show e la scrive in Designer come setlist.
+
+1. Scegli una setlist esistente, oppure **+ New setlist** e un nome. Scegli il transport a cui assegnarla.
+2. Imposta l'ordine: trascina le righe o usa le frecce, aggiungi track da **Other tracks** (**Add all** le aggiunge in ordine di TC), oppure leggilo da un documento.
+3. **Order from a document** legge una scaletta Excel `.xlsx`, CSV o PDF. I timecode non servono: ogni riga viene abbinata a una track dal nome, ignorando numerazione (`1.`, `#02 -`) e durate (`3:45`). Piccole differenze di scrittura sono accettate e segnate *Similar name*. Le righe senza track (titoli, note, brani nuovi) sono elencate a parte e si può scegliere a mano una track per ciascuna. **Use this order** porta il risultato nella scaletta.
+4. **Write setlist to Designer** crea o aggiorna la setlist e la assegna al transport. Le API di Designer possono solo aggiungere track in fondo a una setlist: se le track sono solo aggiunte, TrackForge le accoda; se l'ordine cambia o una track viene tolta, ricostruisce la setlist con lo stesso nome, assegna la nuova ai transport e sposta la vecchia nel cestino di Designer.
+5. **Playback** invia comandi al transport scelto tramite le API di Designer: vai a una track (⇥ nella tabella), play, play section, stop, inizio track, track precedente e successiva. La track sul transport è evidenziata. Precedente e successiva seguono la setlist assegnata al transport in Designer.
+
+Un PDF scansionato non contiene testo leggibile: esporta la scaletta dal programma originale. Le setlist automatiche sono mostrate ma non si possono modificare.
+
 ## Foglio di progetto
 
 TrackForge può tenere aggiornato un file Excel che descrive tutto il progetto Designer, qualunque sia l'origine delle track (import da file, ReaperConnect, cue automatiche o track create a mano in Designer). Si controlla dalla barra sotto le schede.
@@ -202,10 +227,11 @@ Il file è formattato per la lettura e la stampa, con il logo TrackForge, il nom
 
 | Foglio | Contenuto |
 | --- | --- |
-| `Overview` | Nome e cartella del progetto, ultimo aggiornamento, versione di Designer e riepilogo: track, tag TC, cue, note, media, media con versione più recente, macchine. |
+| `Overview` | Nome e cartella del progetto, ultimo aggiornamento, versione di Designer e riepilogo: track, tag TC, cue, note, media, media con versione più recente, macchine, setlist. |
 | `Tracks` | Una riga per track: nome, tutti i tag TC, cue, note (più valori separati da ` \| `), numero di media, section, durata, percorso Designer. |
 | `Media` | Una riga per ogni media su un layer: track, layer, tipo di layer, file, **versione in timeline**, stato della versione, tempo della key, inizio e fine del layer, layer disattivati, percorso Designer. |
 | `Events` | Una riga per tag TC, cue, nota o altro tag: track, section, tempo dall'inizio della track, tipo, valore. |
+| `Setlists` | Una riga per ogni track di ogni setlist, in ordine di scaletta: setlist, posizione, track, tag TC, cue, durata, transport che la usano. |
 | `Session` | Le macchine della rete d3 (nome, hostname, IP, ruolo, tipo, versione software, stato) e altre proprietà di sessione fornite da Designer. |
 
 La versione in timeline è quella indicata da Designer per il media, oppure il numero `v###` nel nome del file (ad esempio `intro_v003.mov`). Se nel progetto c'è una versione più alta dello stesso file, lo stato indica *Newer version v### available*.

@@ -155,7 +155,7 @@ function isNumberedHeaderlessList(rows: unknown[][]): boolean {
   return numberedRows.length >= Math.ceil(nonEmptyRows.length * 0.8)
 }
 
-function parseDelimited(text: string, delimiter: string): string[][] {
+export function parseDelimited(text: string, delimiter: string): string[][] {
   const rows: string[][] = []
   let row: string[] = []
   let field = ''

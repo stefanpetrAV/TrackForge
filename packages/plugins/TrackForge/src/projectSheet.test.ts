@@ -80,6 +80,30 @@ const context: SheetContext = {
 }
 
 describe('project spreadsheet', () => {
+  it('lists each setlist in running order with its transport', () => {
+    const withSetlists: SheetData = {
+      ...data,
+      setlists: {
+        setlists: [{
+          path: 'objects/setlist/tour.apx', name: 'Tour', uid: '1', automatic: false,
+          tracks: [
+            { path: 'objects/track/song-2.apx', name: 'Song 2' },
+            { path: 'objects/track/song-10.apx', name: 'Song 10' },
+          ],
+        }],
+        transports: [{
+          path: 'objects/transportmanager/default.apx', name: 'default', uid: '2',
+          setlistPath: 'objects/setlist/tour.apx', trackPath: '', trackName: '', playing: null,
+        }],
+      },
+    }
+    const rows = snapshotOf(buildSheetModels(withSetlists, context)).Setlists.slice(BANNER_ROWS + 1)
+    expect(rows.map(row => [row[0], row[1], row[2], row[3], row[6]])).toEqual([
+      ['Tour', '1', 'Song 2', '00:10:00:00', 'default'],
+      ['Tour', '2', 'Song 10', '01:00:00:00 | 01:01:00:00', 'default'],
+    ])
+  })
+
   it('names the file after the Designer project', () => {
     expect(sheetFileName('My Show')).toBe('My Show_trackforge.xlsx')
     expect(sheetFileName('C:\\d3 Projects\\Tour 2026\\Tour 2026.d3')).toBe('Tour 2026_trackforge.xlsx')
@@ -145,7 +169,7 @@ describe('project spreadsheet', () => {
     const models = buildSheetModels(data, context)
     const bytes = await writeStyledWorkbook(models)
     const read = readWorkbook(bytes)
-    expect(Object.keys(read)).toEqual(['Overview', 'Tracks', 'Media', 'Events', 'Session'])
+    expect(Object.keys(read)).toEqual(['Overview', 'Tracks', 'Media', 'Events', 'Setlists', 'Session'])
     expect(diffSnapshots(snapshotOf(models), read)).toEqual([])
     expect(Array.from(base64ToBytes(bytesToBase64(bytes)))).toEqual(Array.from(bytes))
   })

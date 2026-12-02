@@ -1,0 +1,458 @@
+__all__ = [
+    "getSetlistState",
+    "writeSetlist",
+    "assignSetlist",
+]
+
+# Setlist support, kept apart from the other modules so that a problem here
+# cannot stop the import, ReaperConnect, cue and spreadsheet tools.
+#
+# Designer's Python API (d3.SetList) can list the tracks of a setlist and add
+# a track at the end, but it has no call to remove or move a track. When the
+# order changes, TrackForge builds a new setlist in the right order, points
+# the transports at it and moves the old one to Designer's trash.
+
+import json
+import re
+
+
+_SETLIST_FOLDER = u"objects/setlist/"
+
+
+def _json_result(value):
+    return json.dumps(value)
+
+
+def _error_text(error):
+    try:
+        return u"%s: %s" % (type(error).__name__, error)
+    except:
+        return u"unknown error"
+
+
+def _path_of(resource):
+    try:
+        return unicode(resource.path).replace(u"\\", u"/").lower()
+    except:
+        return u""
+
+
+def _label_of(resource):
+    for attr in ("description", "name"):
+        try:
+            value = getattr(resource, attr)
+            if callable(value):
+                value = value()
+            if value:
+                return unicode(value)
+        except:
+            pass
+    path = _path_of(resource)
+    return path.split(u"/")[-1].replace(u".apx", u"")
+
+
+def _uid_of(resource):
+    try:
+        value = resource.uid
+        if callable(value):
+            value = value()
+        return unicode(value)
+    except:
+        return u""
+
+
+def _items(sequence):
+    """Python list from a Designer list or sequence (len() is not always there)."""
+    result = []
+    if sequence is None:
+        return result
+    try:
+        for index in range(len(sequence)):
+            result.append(sequence[index])
+        return result
+    except:
+        pass
+    try:
+        for item in sequence:
+            result.append(item)
+    except:
+        pass
+    return result
+
+
+def _setlist_class():
+    import d3
+
+    return getattr(d3, "SetList", None)
+
+
+def _all_setlists():
+    cls = _setlist_class()
+    if cls is None:
+        return []
+    return _items(resourceManager.allResources(cls))
+
+
+def _all_transports():
+    import d3
+
+    cls = getattr(d3, "TransportManager", None)
+    if cls is None:
+        return []
+    return _items(resourceManager.allResources(cls))
+
+
+def _is_automatic(setlist):
+    import d3
+
+    cls = getattr(d3, "AutomaticSetList", None)
+    if cls is None:
+        return False
+    try:
+        return isinstance(setlist, cls)
+    except:
+        return False
+
+
+def _track_paths(setlist):
+    paths = []
+    try:
+        for track in _items(setlist.tracks):
+            paths.append(_path_of(track))
+    except:
+        pass
+    return paths
+
+
+def _find_by_path(resources, path):
+    for resource in resources:
+        if _path_of(resource) == path:
+            return resource
+    return None
+
+
+def _find_track(path):
+    import d3
+
+    return _find_by_path(_items(resourceManager.allResources(d3.Track)), path)
+
+
+def _transport_setlist_path(transport):
+    try:
+        setlist = transport.setList
+        if setlist is None:
+            return u""
+        return _path_of(setlist)
+    except:
+        return u""
+
+
+def _transport_entry(transport):
+    entry = {
+        "path": _path_of(transport),
+        "name": _label_of(transport),
+        "uid": _uid_of(transport),
+        "setlistPath": _transport_setlist_path(transport),
+        "trackPath": u"",
+        "trackName": u"",
+        "playing": None,
+    }
+    try:
+        track = transport.track
+        if track is not None:
+            entry["trackPath"] = _path_of(track)
+            entry["trackName"] = _label_of(track)
+    except:
+        pass
+    try:
+        entry["playing"] = bool(transport.player.playing)
+    except:
+        pass
+    return entry
+
+
+def _setlist_entry(setlist):
+    tracks = []
+    try:
+        for track in _items(setlist.tracks):
+            tracks.append({
+                "path": _path_of(track),
+                "name": _label_of(track),
+                "uid": _uid_of(track),
+            })
+    except:
+        pass
+    return {
+        "path": _path_of(setlist),
+        "name": _label_of(setlist),
+        "uid": _uid_of(setlist),
+        "automatic": _is_automatic(setlist),
+        "tracks": tracks,
+    }
+
+
+def _setlist_folder():
+    """Folder of the existing setlists, or objects/setlist/."""
+    for setlist in _all_setlists():
+        path = _path_of(setlist)
+        if u"/" in path and not _is_automatic(setlist):
+            return path.rsplit(u"/", 1)[0] + u"/"
+    return _SETLIST_FOLDER
+
+
+def _slug(name):
+    text = unicode(name)
+    try:
+        import unicodedata
+
+        text = unicodedata.normalize("NFKD", text)
+        text = u"".join(ch for ch in text if not unicodedata.combining(ch))
+    except:
+        pass
+    text = text.lower()
+    return re.sub(u"[^a-z0-9]+", u"-", text).strip(u"-")
+
+
+def getSetlistState():
+    if _setlist_class() is None:
+        return _json_result({"ok": False, "error": "This Designer version has no SetList in its Python API."})
+    try:
+        setlists = [_setlist_entry(setlist) for setlist in _all_setlists()]
+    except BaseException as error:
+        return _json_result({"ok": False, "error": u"Designer could not list the setlists (%s)." % _error_text(error)})
+    except:
+        return _json_result({"ok": False, "error": "Designer could not list the setlists."})
+    transports = []
+    try:
+        transports = [_transport_entry(transport) for transport in _all_transports()]
+    except:
+        transports = []
+    current = u""
+    try:
+        current = _path_of(guisystem.currentSetList)
+    except:
+        pass
+    track_uids = {}
+    try:
+        import d3
+
+        for track in _items(resourceManager.allResources(d3.Track)):
+            track_uids[_path_of(track)] = _uid_of(track)
+    except:
+        pass
+    return _json_result({
+        "ok": True,
+        "setlists": setlists,
+        "transports": transports,
+        "currentSetlistPath": current,
+        "folder": _setlist_folder(),
+        "trackUids": track_uids,
+    })
+
+
+def _add_tracks(setlist, tracks):
+    for track in tracks:
+        setlist.addTrack(track)
+
+
+def _assign(transport_paths, setlist):
+    """Points the given transports at the setlist; returns the paths changed."""
+    changed = []
+    transports = _all_transports()
+    for path in transport_paths:
+        transport = _find_by_path(transports, path)
+        if transport is None:
+            continue
+        if _transport_setlist_path(transport) == _path_of(setlist):
+            continue
+        try:
+            markDirty(transport)
+        except:
+            pass
+        transport.setList = setlist
+        try:
+            transport.save()
+        except:
+            pass
+        changed.append(path)
+    return changed
+
+
+def _save(resource):
+    try:
+        resource.save()
+    except:
+        pass
+
+
+def _create_setlist(path):
+    cls = _setlist_class()
+    setlist = resourceManager.loadOrCreate(path, cls)
+    if setlist is None:
+        return None
+    try:
+        setlist.notifyCreate()
+    except:
+        pass
+    return setlist
+
+
+def writeSetlist(request_json):
+    """Creates or updates a setlist so its tracks are exactly the given list.
+
+    Request: {"path": existing setlist path or "", "name": name for a new
+    setlist, "tracks": [track paths in order], "transports": [transport paths
+    to point at the setlist]}.
+    """
+    try:
+        request = json.loads(request_json)
+        path = unicode(request.get("path") or u"").strip().lower()
+        name = unicode(request.get("name") or u"").strip()
+        track_paths = [unicode(item).strip().lower() for item in request.get("tracks") or []]
+        transport_paths = [unicode(item).strip().lower() for item in request.get("transports") or []]
+    except:
+        return _json_result({"ok": False, "error": "Invalid request."})
+
+    if _setlist_class() is None:
+        return _json_result({"ok": False, "error": "This Designer version has no SetList in its Python API."})
+    if not track_paths:
+        return _json_result({"ok": False, "error": "The setlist has no tracks."})
+
+    step = "reading the tracks"
+    try:
+        tracks = []
+        missing = []
+        for track_path in track_paths:
+            track = _find_track(track_path)
+            if track is None:
+                missing.append(track_path)
+            else:
+                tracks.append(track)
+        if missing:
+            return _json_result({"ok": False, "error": u"Tracks not found in Designer: %s" % u", ".join(missing)})
+
+        setlists = _all_setlists()
+        setlist = _find_by_path(setlists, path) if path else None
+        created = False
+        if setlist is None:
+            slug = _slug(name)
+            if not slug:
+                return _json_result({"ok": False, "error": "Give the new setlist a name."})
+            path = _setlist_folder() + slug + u".apx"
+            if _find_by_path(setlists, path) is not None:
+                return _json_result({"ok": False, "error": u"A setlist named %s already exists; select it to update it." % name})
+            step = "creating the setlist"
+            setlist = _create_setlist(path)
+            if setlist is None:
+                return _json_result({"ok": False, "error": "Designer could not create the setlist."})
+            created = True
+        if _is_automatic(setlist):
+            return _json_result({"ok": False, "error": "This is an automatic setlist; Designer fills it by itself."})
+
+        step = "checking the tracks"
+        for track in tracks:
+            try:
+                if not setlist.isTrackValid(track) and not setlist.containsTrack(track):
+                    return _json_result({"ok": False, "error": u"Designer does not accept %s in a setlist." % _label_of(track)})
+            except:
+                pass
+
+        current = _track_paths(setlist)
+        action = "unchanged"
+        old_path = u""
+        if current == track_paths:
+            action = "created" if created else "unchanged"
+        elif current == track_paths[:len(current)]:
+            step = "adding tracks"
+            try:
+                markDirty(setlist)
+            except:
+                pass
+            _add_tracks(setlist, tracks[len(current):])
+            _save(setlist)
+            action = "created" if created else "appended"
+        else:
+            # Order changed or tracks removed: there is no remove or move call,
+            # so build a new setlist under the same name.
+            step = "rebuilding the setlist"
+            old = setlist
+            old_path = _path_of(old)
+            pointing = [t for t in _all_transports() if _transport_setlist_path(t) == old_path]
+            renamed = False
+            backup = old_path.replace(u".apx", u"") + u"-old.apx"
+            try:
+                if _find_by_path(_all_setlists(), backup) is None:
+                    old.rename(backup)
+                    renamed = _find_by_path(_all_setlists(), old_path) is None
+            except:
+                renamed = False
+            new_path = old_path
+            if not renamed:
+                base = old_path.replace(u".apx", u"")
+                counter = 2
+                while _find_by_path(_all_setlists(), u"%s-%d.apx" % (base, counter)) is not None:
+                    counter += 1
+                new_path = u"%s-%d.apx" % (base, counter)
+            setlist = _create_setlist(new_path)
+            if setlist is None:
+                return _json_result({"ok": False, "error": "Designer could not create the new setlist."})
+            _add_tracks(setlist, tracks)
+            _save(setlist)
+            step = "moving the transports to the new setlist"
+            _assign([_path_of(t) for t in pointing], setlist)
+            try:
+                if guisystem.currentSetList is not None and _path_of(guisystem.currentSetList) in (old_path, backup):
+                    guisystem.currentSetList = setlist
+            except:
+                pass
+            step = "moving the old setlist to the trash"
+            try:
+                old.moveToTrash()
+            except:
+                pass
+            action = "rebuilt"
+
+        step = "assigning the transports"
+        assigned = _assign(transport_paths, setlist)
+        written = _track_paths(setlist)
+        if written != track_paths:
+            return _json_result({
+                "ok": False,
+                "error": "The setlist in Designer does not have the expected tracks after writing.",
+                "path": _path_of(setlist),
+            })
+    except BaseException as error:
+        return _json_result({"ok": False, "error": u"Designer stopped while %s (%s)." % (step, _error_text(error))})
+    except:
+        return _json_result({"ok": False, "error": u"Designer stopped while %s." % step})
+
+    return _json_result({
+        "ok": True,
+        "action": action,
+        "path": _path_of(setlist),
+        "name": _label_of(setlist),
+        "replacedPath": old_path,
+        "assigned": assigned,
+    })
+
+
+def assignSetlist(request_json):
+    """Points one transport at a setlist. Request: {"setlist": path, "transport": path}."""
+    try:
+        request = json.loads(request_json)
+        setlist_path = unicode(request.get("setlist") or u"").strip().lower()
+        transport_path = unicode(request.get("transport") or u"").strip().lower()
+    except:
+        return _json_result({"ok": False, "error": "Invalid request."})
+    try:
+        setlist = _find_by_path(_all_setlists(), setlist_path)
+        if setlist is None:
+            return _json_result({"ok": False, "error": "Setlist not found in Designer."})
+        if _find_by_path(_all_transports(), transport_path) is None:
+            return _json_result({"ok": False, "error": "Transport not found in Designer."})
+        changed = _assign([transport_path], setlist)
+    except BaseException as error:
+        return _json_result({"ok": False, "error": u"Designer could not assign the setlist (%s)." % _error_text(error)})
+    except:
+        return _json_result({"ok": False, "error": "Designer could not assign the setlist."})
+    return _json_result({"ok": True, "changed": bool(changed)})

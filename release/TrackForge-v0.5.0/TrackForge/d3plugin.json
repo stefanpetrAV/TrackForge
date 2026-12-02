@@ -1,0 +1,6 @@
+{
+  "name": "TrackForge",
+  "description": "Import CSV and Excel track lists or REAPER regions, synchronize track timecode tags, and manage setlists.",
+  "version": "0.5.0",
+  "entry": "index.html"
+}
